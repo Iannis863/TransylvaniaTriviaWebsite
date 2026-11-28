@@ -1,6 +1,6 @@
 import { t, locale } from "@/lib/i18n";
 import { useState, useEffect } from "react";
-import { getCurrentOrNextEdition, getFullSchedule, getEditionDateTime, type ActiveEditionState } from "@shared/schedule";
+import { getCurrentOrNextEdition, getFullSchedule, getEditionDateTime, MOVED_NATIONAL_DAY_EDITION_ID, type ActiveEditionState } from "@shared/schedule";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
@@ -26,6 +26,7 @@ export default function HeroSection({ onRegisterClick, registeredCount, maxTeams
   }, []);
 
   const {
+    currentEdition,
     formattedTime,
     seasonNumber,
     editionNumber,
@@ -37,6 +38,7 @@ export default function HeroSection({ onRegisterClick, registeredCount, maxTeams
     isHappeningNow,
     isHappeningToday,
   } = scheduleState;
+  const showNationalDayBanner = currentEdition.id === MOVED_NATIONAL_DAY_EDITION_ID;
 
   const timeUnits = [
     { label: "ZILE", value: daysRemaining.toString().padStart(2, "0"), color: "text-amber-400" },
@@ -83,17 +85,28 @@ export default function HeroSection({ onRegisterClick, registeredCount, maxTeams
           </button>
         </div>
 
-        {/* Hero Logo Emblem */}
-        <div className="relative group my-2">
-          <div className="absolute -inset-6 bg-gradient-to-r from-purple-600/30 via-amber-500/25 to-purple-600/30 rounded-full blur-2xl opacity-75 group-hover:opacity-100 transition duration-700 animate-lightning" />
-          <img
-            src="/logo-main.webp"
-            width={880}
-            height={880}
-            fetchPriority="high"
-            alt="Transilvania Trivia"
-            className="relative w-[282px] sm:w-[352px] md:w-[422px] lg:w-[440px] h-auto object-contain drop-shadow-[0_20px_40px_rgba(0,0,0,0.9)] filter hover:scale-102 transition-transform duration-500"
-          />
+        {/* Hero Logo Emblem / Temporary National Day Banner */}
+        <div className={`relative group my-2 ${showNationalDayBanner ? "w-full max-w-[340px] sm:max-w-[540px] md:max-w-[660px] lg:max-w-[740px]" : ""}`}>
+          <div className={`absolute -inset-6 bg-gradient-to-r from-purple-600/30 via-amber-500/25 to-purple-600/30 ${showNationalDayBanner ? "rounded-3xl" : "rounded-full"} blur-2xl opacity-75 group-hover:opacity-100 transition duration-700 animate-lightning`} />
+          {showNationalDayBanner ? (
+            <img
+              src="/Banner.png"
+              width={1536}
+              height={1024}
+              fetchPriority="high"
+              alt="Transilvania Trivia — Miercuri, 2 Decembrie, ora 20:00"
+              className="relative w-full h-auto object-contain drop-shadow-[0_20px_40px_rgba(0,0,0,0.9)] filter hover:scale-102 transition-transform duration-500"
+            />
+          ) : (
+            <img
+              src="/logo-main.webp"
+              width={880}
+              height={880}
+              fetchPriority="high"
+              alt="Transilvania Trivia"
+              className="relative w-[282px] sm:w-[352px] md:w-[422px] lg:w-[440px] h-auto object-contain drop-shadow-[0_20px_40px_rgba(0,0,0,0.9)] filter hover:scale-102 transition-transform duration-500"
+            />
+          )}
         </div>
 
         {/* Master Headline */}

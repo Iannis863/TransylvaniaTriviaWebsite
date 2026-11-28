@@ -59,7 +59,7 @@ test('public sections, bilingual controls, calendar, responsive assets, and 404 
   }
   await calendar.getByRole('button', { name: /^Sezonul 1:/ }).click();
   await expect(calendar.getByText('Marți, 27 octombrie', { exact: true })).toBeAttached();
-  await expect(calendar.getByText('Marți, 1 decembrie', { exact: true })).toBeAttached();
+  await expect(calendar.getByText('Miercuri, 2 decembrie', { exact: true })).toBeAttached();
   await page.getByRole('dialog').getByRole('button', { name: /^(Close|Închide)$/ }).click();
   await expect(page.getByRole('dialog')).toBeHidden();
   await page.getByRole('button', { name: 'English', exact: true }).click();

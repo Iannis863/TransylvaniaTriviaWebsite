@@ -22,8 +22,8 @@ const editions = [
   ["2026-11-10", "2026-11-04T00:00:00+02:00", "Ghicește filmul după emoji-uri."],
   ["2026-11-17", "2026-11-11T00:00:00+02:00", "Ghicește obiectul mărit"],
   ["2026-11-24", "2026-11-18T00:00:00+02:00", "Cine e artistul după numele real"],
-  ["2026-12-01", "2026-11-25T00:00:00+02:00", "Istoria României"],
-  ["2026-12-08", "2026-12-02T00:00:00+02:00", "Ghicește țara după graniță"],
+  ["2026-12-02", "2026-11-25T00:00:00+02:00", "Istoria României"],
+  ["2026-12-08", "2026-12-03T00:00:00+02:00", "Ghicește țara după graniță"],
   ["2026-12-15", "2026-12-09T00:00:00+02:00", "Ghicește limba după expresie."],
   ["2027-01-05", "2026-12-30T00:00:00+02:00", "Ghicește personalitatea după pagina Wikipedia"],
   ["2027-01-12", "2027-01-06T00:00:00+02:00", "Care eveniment a avut loc primul?"],
@@ -125,3 +125,34 @@ test("each Season 1 edition unlocks after five games in its own week, with no ca
     previousWeek = weekId;
   }
 });
+
+test("2026 Edition 9 moves to Wednesday Dec 2 at 20:00 and delays only that reset by 24 hours", () => {
+  const before = getCurrentOrNextEdition(new Date("2026-12-01T18:00:00Z"));
+  assert.equal(before.currentEdition.id, "s1-e9");
+  assert.equal(before.eventDate.toISOString(), "2026-12-02T18:00:00.000Z");
+  assert.equal(before.formattedDate, "Miercuri, 2 Decembrie 2026");
+  assert.equal(before.isHappeningToday, false);
+
+  const eventNight = getCurrentOrNextEdition(new Date("2026-12-02T18:30:00Z"));
+  assert.equal(eventNight.currentEdition.id, "s1-e9");
+  assert.equal(eventNight.isHappeningToday, true);
+  assert.equal(eventNight.isHappeningNow, true);
+
+  // Games and active edition stay in week 12 through Wednesday Dec 2 and reset Thursday Dec 3 at 00:00 Bucharest time.
+  const normalWedMidnight = new Date("2026-12-01T22:00:00Z");
+  const shiftedThuMidnight = new Date("2026-12-02T22:00:00Z");
+  assert.equal(getRealCurrentWeekIndex(normalWedMidnight), 12);
+  assert.equal(getPuzzleWeekId(getRealCurrentWeekIndex(normalWedMidnight)), "week-2026-11-25");
+  assert.equal(getWeekDateRange(12).nextResetAt.toISOString(), shiftedThuMidnight.toISOString());
+
+  assert.equal(getRealCurrentWeekIndex(shiftedThuMidnight), 13);
+  assert.equal(getPuzzleWeekId(13), "week-2026-12-03");
+  assert.equal(getCurrentOrNextEdition(shiftedThuMidnight).currentEdition.id, "s1-e10");
+
+  // Following week returns to the normal Wednesday 00:00 reset, and 2027 Edition 9 stays on Dec 1.
+  assert.equal(getWeekDateRange(13).nextResetAt.toISOString(), "2026-12-08T22:00:00.000Z");
+  const nextYearEd9 = getFullSchedule(2027, new Date("2027-09-29T12:00:00Z")).find(ed => ed.id === "2027-s1-e9")!;
+  assert.equal(nextYearEd9.dayOfMonth, 1);
+  assert.equal(bucharestDateKey(getEditionDateTime(nextYearEd9)), "2027-12-01");
+});
+

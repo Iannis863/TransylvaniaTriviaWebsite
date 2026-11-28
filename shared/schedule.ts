@@ -63,6 +63,9 @@ export const SEASON_2_SCHEDULE: Omit<ScheduleEdition, "id">[] = [
   { seasonNumber: 2, seasonName: "Sezonul 2 (Primăvară)", editionNumber: 15, monthName: "Mai", dayOfMonth: 25, monthIndex: 4, yearOffset: 1, theme: "Marea Finală a Sezonului 2 & Trofeul Absolut", description: "Spectacol total, festivitatea de premiere și încheierea glorioasă a sezonului.", secretClue: "Indiciu Secret: Campionii Sezonului 2 intră în Galeria Gloriei Transilvania Trivia!", maxTeams: 10 },
 ];
 
+// One-time exception: Season 1 Edition 9 in 2026 moved from Tue 1 Dec to Wed 2 Dec 2026.
+export const MOVED_NATIONAL_DAY_EDITION_ID = "s1-e9";
+
 /**
  * Calculates concrete calendar dates for all editions based on the base year.
  */
@@ -74,8 +77,10 @@ export function getFullSchedule(baseYear: number = bucharestParts(new Date()).ye
   const s1 = SEASON_1_SCHEDULE.map((item) => {
     const year = academicBaseYear + item.yearOffset;
     const id = `${academicBaseYear === 2026 ? "" : `${academicBaseYear}-`}s1-e${item.editionNumber}`;
+    const dayOfMonth = id === MOVED_NATIONAL_DAY_EDITION_ID ? 2 : item.dayOfMonth;
     return {
       ...item,
+      dayOfMonth,
       id,
       year,
     };
@@ -97,7 +102,9 @@ export function getFullSchedule(baseYear: number = bucharestParts(new Date()).ye
 export function getEditionDateTime(edition: ScheduleEdition, baseYear?: number): Date {
   const now = bucharestParts(new Date());
   const academicBaseYear = now.month <= 6 ? (baseYear ?? now.year) - 1 : (baseYear ?? now.year);
-  return eventDateInBucharest(edition.year ?? academicBaseYear + edition.yearOffset, edition.monthIndex, edition.dayOfMonth);
+  const year = edition.year ?? academicBaseYear + edition.yearOffset;
+  const dayOfMonth = edition.seasonNumber === 1 && edition.editionNumber === 9 && year === 2026 ? 2 : edition.dayOfMonth;
+  return eventDateInBucharest(year, edition.monthIndex, dayOfMonth);
 }
 
 export interface ActiveEditionState {
@@ -175,8 +182,9 @@ export function getCurrentOrNextEdition(now: Date = new Date()): ActiveEditionSt
     "Iulie", "August", "Septembrie", "Octombrie", "Noiembrie", "Decembrie"
   ];
 
+  const eventParts = bucharestParts(eventDate);
   const weekday = new Intl.DateTimeFormat("ro-RO", { weekday: "long", timeZone: "Europe/Bucharest" }).format(eventDate);
-  const formattedDate = `${weekday[0].toUpperCase() + weekday.slice(1)}, ${edition.dayOfMonth} ${monthNamesRo[edition.monthIndex]} ${bucharestParts(eventDate).year}`;
+  const formattedDate = `${weekday[0].toUpperCase() + weekday.slice(1)}, ${eventParts.day} ${monthNamesRo[eventParts.month - 1]} ${eventParts.year}`;
   const formattedTime = "20:00";
 
   return {
