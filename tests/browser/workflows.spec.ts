@@ -105,6 +105,7 @@ test("season editor, game overrides and email templates survive a reload", async
 
 test("admin groups people under their teams and separates unaffiliated accounts", async ({ page }) => {
   const name = "Directory " + Date.now();
+  await page.request.post("/__test/team", { data: { name: "W".repeat(90), userName: "X".repeat(80) } });
   await page.request.post("/__test/team", { data: { name, userName: "Captain " + name } });
   await page.request.post("/__test/team", { data: { withoutTeam: true, userName: "Solo " + name } });
   await page.goto("/admin");
@@ -115,6 +116,7 @@ test("admin groups people under their teams and separates unaffiliated accounts"
   await expect(team.getByText("Captain " + name, { exact: true })).toBeVisible();
   await expect(team).not.toContainText("Solo " + name);
   await expect(page.getByRole("heading", { name: "Fără echipă" }).locator("xpath=following-sibling::div").getByText("Solo " + name, { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
   await page.getByRole("button", { name: "English", exact: true }).click();
   await expect(page.getByRole("button", { name: "Seasons & Editions", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Teams & Contestants", exact: true })).toBeVisible();
