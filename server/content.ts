@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Express, RequestHandler } from "express";
 import { getWeeklyGameData, type WeeklyGameData } from "../client/src/lib/weeklyGames.js";
-import countries from "../shared/countries.json";
+import countries from "../shared/countries.js";
 import { getWeekDateRange } from "../shared/puzzle-week.js";
 import { getEditionDateTime } from "../shared/schedule.js";
 import { applyTargetMove, initialTargetTokens, TARGET_OPERATORS, type TargetPuzzle } from "../shared/target-game.js";

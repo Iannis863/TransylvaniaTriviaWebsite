@@ -1,4 +1,4 @@
-[
+export default [
   {
     "timelineEvents": [
       {
@@ -2839,4 +2839,4 @@
       }
     ]
   }
-]
+];

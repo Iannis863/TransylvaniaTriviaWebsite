@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRealCurrentWeekIndex, getWeekDateRange } from "@shared/puzzle-week";
 import { bucharestDateKey } from "@shared/event-time";
-import countries from "@shared/countries.json";
+import countries from "@shared/countries.js";
 import roCountries from "./games/ro_countries.json";
 import type { WeeklyGameData } from "@/lib/weeklyGames";
 import { t, useLanguage, locale } from "@/lib/i18n";

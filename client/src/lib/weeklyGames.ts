@@ -1,7 +1,7 @@
 import { getTargetPuzzle, type TargetPuzzle } from "../../../shared/target-game.js";
-import { getEditionForWeek, getCurrentWeekIndex } from "./weeklyEngine";
+import { getEditionForWeek, getCurrentWeekIndex } from "./weeklyEngine.js";
 
-import englishGames from "./locales/games-en.json";
+import englishGames from "./locales/games-en.js";
 
 const ENGLISH_WORDS = "GHOST BRAVE CRIME LUCKY JOKER STAGE CLUES ACTOR FEARS BRASS FIGHT TIGER WATCH FIELD FILES BRAIN SUNNY BOOKS SPIES TRAIN PARTY FILMS SCENE TRACK BOATS PLANE SCORE FINAL LEADS MAGIC POKER CLEAN BOARD SEVEN SPORT GAMES QUEST CROWN NIGHT SMART".split(" ");
 

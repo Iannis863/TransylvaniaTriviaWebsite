@@ -1,4 +1,4 @@
-{
+export default {
   "AFG": "Afghanistan",
   "ALB": "Albania",
   "DZA": "Algeria",
@@ -176,4 +176,4 @@
   "YEM": "Yemen",
   "ZMB": "Zambia",
   "ZWE": "Zimbabwe"
-}
+};
