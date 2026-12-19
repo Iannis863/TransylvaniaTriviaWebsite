@@ -10,7 +10,10 @@
     <link rel="icon" type="image/png" href="/favicon.png?v=2" />
     <script>
       if (location.pathname === "/" && location.hash !== "#team" && !new URLSearchParams(location.search).has("join")) {
-        window.initialSchedule = fetch("/api/schedule/current").then(async response => {
+        // The small local brand mark can paint even while the database wakes up.
+        const mark = new Image();
+        mark.src = "/logo-small.webp";
+        window.initialSchedule = fetch("/api/schedule/current", { signal: AbortSignal.timeout?.(12000) }).then(async response => {
           if (!response.ok) return null;
           const schedule = await response.json();
           // Start the active artwork download while the application bundle loads.
@@ -28,7 +31,7 @@
     </script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Cinzel+Decorative:wght@700;900&family=Cinzel:wght@500;700;900&family=Inter:wght@300;400;500;600;700;800&family=Creepster&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Cinzel+Decorative:wght@700;900&family=Cinzel:wght@500;700;900&family=Inter:wght@300;400;500;600;700;800&family=Creepster&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
   </head>
   <body>
     <div id="root"></div>

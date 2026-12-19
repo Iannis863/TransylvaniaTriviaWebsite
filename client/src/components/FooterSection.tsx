@@ -1,5 +1,6 @@
 import { t } from "@/lib/i18n";
-import { smallLogo, type Website } from "@shared/website";
+import { defaultWebsite, smallLogo, type Website } from "@shared/website";
+import SiteLogo from "./SiteLogo";
 import { MapPin, Instagram, Facebook, Youtube } from "lucide-react";
 
 const social = [
@@ -18,7 +19,7 @@ export default function FooterSection({ website }: { website?: Website }) {
         {/* Brand Column */}
         <div className="flex min-w-0 max-w-full items-center gap-3.5">
           <div className="w-12 h-12 shrink-0 rounded-full overflow-hidden p-0.5 ring-1 ring-amber-400/40 shadow">
-            {website && <img src={smallLogo(website.logo)} width={880} height={880} loading="lazy" decoding="async" alt="Transilvania Trivia" className="w-full h-full object-contain" />}
+            <SiteLogo src={smallLogo(website?.logo ?? defaultWebsite.logo)} width={880} height={880} loading="lazy" decoding="async" className="w-full h-full object-contain" />
           </div>
           <div className="min-w-0">
             <div className="font-heading text-2xl text-gold-gradient tracking-widest leading-none">

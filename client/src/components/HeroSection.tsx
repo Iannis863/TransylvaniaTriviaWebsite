@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import SiteLogo from "./SiteLogo";
 import { defaultWebsite, renderCopy, type Website } from "@shared/website";
 import { t, locale, useLanguage } from "@/lib/i18n";
 import { useState, useEffect } from "react";
@@ -119,12 +120,11 @@ export default function HeroSection({ website, scheduleState, onRegisterClick, r
               className="relative w-full h-auto object-contain drop-shadow-[0_20px_40px_rgba(0,0,0,0.9)] filter hover:scale-102 transition-transform duration-500"
             />
           ) : (
-            <img
+            <SiteLogo
               src={website.logo}
               width={880}
               height={880}
               fetchPriority="high"
-              alt="Transilvania Trivia"
               className="relative w-[282px] sm:w-[352px] md:w-[422px] lg:w-[440px] h-auto object-contain drop-shadow-[0_20px_40px_rgba(0,0,0,0.9)] filter hover:scale-102 transition-transform duration-500"
             />
           )}

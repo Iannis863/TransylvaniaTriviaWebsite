@@ -1,6 +1,5 @@
 import { calendar } from "./calendar.js";
-import ExcelJS from "exceljs";
-import { unzipSync } from "fflate";
+import type ExcelJS from "exceljs";
 import { randomUUID } from "node:crypto";
 import { getEditionDateTime } from "../shared/schedule.js";
 import { leaderboardNameKey, leaderboardScoreKey, type LeaderboardIdentity, type LeaderboardSeason, type PublicLeaderboard } from "../shared/leaderboard.js";
@@ -30,6 +29,8 @@ function score(value: unknown): number | null {
 export async function parseLeaderboard(buffer: Buffer): Promise<ImportedLeaderboard> {
   if (!buffer.length || buffer.length > 2 * 1024 * 1024) fail("Fișierul Excel trebuie să aibă maximum 2 MB.");
   try {
+    // Keep workbook parsing dependencies off the public API's startup path.
+    const { unzipSync } = await import("fflate");
     // Inspect ZIP sizes without inflating any files before handing the workbook to ExcelJS.
     let expanded = 0, files = 0;
     unzipSync(buffer, { filter: entry => {
@@ -37,7 +38,8 @@ export async function parseLeaderboard(buffer: Buffer): Promise<ImportedLeaderbo
       if (expanded > 12 * 1024 * 1024 || files > 200) fail("Fișierul Excel este prea complex. Încarcă doar tabelul de clasament.");
       return false;
     } });
-    const workbook = new ExcelJS.Workbook();
+    const { default: Excel } = await import("exceljs");
+    const workbook = new Excel.Workbook();
     await workbook.xlsx.load(buffer as unknown as ExcelJS.Buffer);
     const candidates = workbook.worksheets.filter(sheet => {
       const first = leaderboardNameKey(String(scalar(sheet.getCell(1, 1).value) ?? ""));

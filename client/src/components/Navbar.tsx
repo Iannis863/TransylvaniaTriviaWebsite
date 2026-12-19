@@ -21,6 +21,7 @@ import {
   X,
 } from "lucide-react";
 import AuthModal from "./AuthModal";
+import SiteLogo from "./SiteLogo";
 
 // ─── Nav link order must match the actual page section order ───────────────
 const NAV_LINKS = [
@@ -271,7 +272,7 @@ export default function Navbar({
             className="flex min-w-0 max-w-[16rem] items-center gap-2.5 pl-2 sm:pl-3 text-left group"
           >
             <div className="relative w-9 h-9 sm:w-10 sm:h-10 shrink-0 rounded-full overflow-hidden p-0.5 ring-1 ring-amber-400/50 shadow-[0_0_15px_rgba(246,184,40,0.3)] group-hover:scale-105 transition-transform">
-              {logo && <img src={logo} width={880} height={880} alt="Transilvania Trivia" className="w-full h-full object-contain rounded-full" />}
+              {logo && <SiteLogo src={logo} width={880} height={880} className="w-full h-full object-contain rounded-full" />}
             </div>
             <div className="flex min-w-0 flex-col">
               <span className="truncate font-heading text-lg sm:text-xl text-gold-gradient tracking-widest leading-none drop-shadow">

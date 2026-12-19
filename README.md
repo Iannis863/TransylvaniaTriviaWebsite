@@ -55,7 +55,7 @@ In **Website**, swipe or use the arrows to preview venue, logo, title, subtitle 
 
 The default location is CinCin, Str. Observatorului 32–34, Cluj-Napoca. Use `{location}` in custom text to follow the selected short name. The venue also supplies booking messages, the official address, footer and newly queued weekly event emails. Special events keep their own venue. The subtitle accepts `**bold**`. English fields fall back to Romanian when empty.
 
-The homepage receives only active settings with its schedule. The server stores the library and processed images separately in runtime settings. PNG, JPEG and WebP uploads are resized in the admin browser and validated as PNG on the server. In-memory previews lose changes on restart. Restart the development server after backend edits so the API matches the browser code.
+The homepage requests the schedule and active settings as soon as the HTML loads. A small static logo remains available while that request is pending. A fresh visit retries the schedule, game data and leaderboard once if they fail. The registration form waits for the current edition and capacity. The server stores the library and processed images separately in runtime settings. PNG, JPEG and WebP uploads are resized in the admin browser and validated as PNG on the server. In-memory previews lose changes on restart. Restart the development server after backend edits so the API matches the browser code.
 
 ### Weekly events, bookings, and teams
 
@@ -209,7 +209,7 @@ All paths below are relative to `client/src/`.
 
 Production uses PostgreSQL. URL resolution is `DATABASE_URL`, then `POSTGRES_URL`, `NEON_DATABASE_URL`, and `POSTGRES_PRISMA_URL`. A missing or invalid production connection returns a sanitized 503; the server does not silently switch to empty memory storage.
 
-`shared/schema.ts` describes the current application tables. `schema.sql` is read during startup and explicitly included in the Vercel function bundle. Initialization runs under a PostgreSQL advisory transaction lock; a stored hash avoids repeating unchanged schema/upgrade SQL. Operational records include users, teams, registrations, game progress, password resets, sessions, admin/runtime settings, capacity/clue overrides, email deliveries, leaderboard identities/seasons, and custom events. Existing season/edition tables and compatibility mappings are retained for stored data.
+`shared/schema.ts` describes the current application tables. `schema.sql` is read during startup and explicitly included in the Vercel function bundle. A cold server checks the schema version, session secret and admin record in one read. New databases, upgrades and missing configuration use the full initialization transaction under a PostgreSQL advisory lock. Operational records include users, teams, registrations, game progress, password resets, sessions, admin/runtime settings, capacity/clue overrides, email deliveries, leaderboard identities/seasons, and custom events. Existing season/edition tables and compatibility mappings are retained for stored data.
 
 `migrations/` contains the earlier Drizzle migration and snapshot. It is retained as history/tooling context, not the current startup migration runner. Do not apply that old initial migration as a replacement for the current database setup. When intentionally changing the database, review both `shared/schema.ts` and `schema.sql`/initialization behavior and test against a database copy. `npm run db:push` is an explicit maintenance command, not part of normal deployment or local tests.
 
@@ -236,12 +236,14 @@ Never commit `.env` or production credentials. `ADMIN_PASSWORD` is not an active
 | `npm run dev:local` | Disposable owner-testing preview on localhost:3333. |
 | `npm run dev` | Express + Vite/HMR with optional `.env` settings and notification scheduler. |
 | `npm run check` | TypeScript, including maintenance scripts/configs, with unused locals/parameters rejected. |
-| `npm test` | Isolated backend/content/API tests with live credentials removed. |
+| `npm test` | Isolated backend and API tests with live credentials removed, including a native Node startup check for the unbundled serverless entry point. |
 | `npm run test:browser` | Production build, then desktop/mobile Playwright tests against a separate memory server on 127.0.0.1:4177. |
 | `npm run build` | Clean `dist/`, build static frontend into `dist/public/`, and bundle the Node entry into `dist/index.js`. |
 | `npm start` | Serve the production build with production database/session requirements. |
 | `npm run db:push` | Explicit Drizzle database maintenance using `DATABASE_URL`. |
 | `npm run passwords:migrate` | Explicit legacy-password hashing against the intended `DATABASE_URL`; compare-and-swap protects concurrent password changes. |
+
+Run both test commands before publishing. The native startup check catches missing file extensions and unsupported data imports that local development loaders and the bundled server can mask. After deployment, check the live health endpoint, homepage schedule and leaderboard in a fresh session.
 
 Browser tests expect installed Google Chrome. To use Playwright's Chromium instead, install it with `npx playwright install chromium` and run `PLAYWRIGHT_CHANNEL=chromium npm run test:browser`. The isolated test-only fixture routes exist only in `script/browser-server.mjs`; they are not registered by the production entry point. Tests do not send real emails or create production accounts/bookings. Their memory-backed concurrency checks do not replace PostgreSQL staging tests.
 

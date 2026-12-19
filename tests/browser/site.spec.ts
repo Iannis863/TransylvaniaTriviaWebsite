@@ -1,5 +1,13 @@
 import { test, expect, type Page } from '@playwright/test';
 
+// The isolated server trusts the loopback proxy. Give each viewport its own
+// client address so unrelated page loads do not exhaust one session-check limit.
+test.beforeEach(async ({ page, isMobile }) => {
+  await page.route('**/api/auth/me', route => route.continue({
+    headers: { ...route.request().headers(), 'x-forwarded-for': isMobile ? '192.0.2.181' : '192.0.2.180' },
+  }));
+});
+
 const unique = (prefix: string) => `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 async function openAuth(page: Page) {
   if (page.viewportSize()!.width < 1280) await page.getByRole('button', { name: 'Deschide meniul' }).click();
@@ -210,12 +218,41 @@ test('a failed teams request shows retry and recovers without reporting an empty
   await page.route('**/api/schedule/current*', route => route.fulfill({ status: 503, contentType: 'application/json', body: '{"message":"Unavailable"}' }));
   await page.goto('/');
   await expect(page.getByRole('alert').filter({ hasText: 'Lista echipelor nu a putut fi actualizată.' })).toBeVisible();
+  for (const selector of ['header img', '#hero img']) {
+    await expect.poll(() => page.locator(selector).evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  }
   await expect(page.getByText('Încă nu s-a înregistrat nicio echipă.', { exact: true })).toBeHidden();
   await expect(page.locator('body')).not.toContainText(/cincin/i);
   await expect(page.locator('body')).not.toContainText('Observatorului');
   await page.unroute('**/api/schedule/current*');
   await page.getByRole('alert').getByRole('button', { name: 'Reîncearcă', exact: true }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'Lista echipelor nu a putut fi actualizată.' })).toBeHidden();
+  await expect(page.locator('#registration form')).toBeVisible();
+});
+
+test('a fresh visit recovers automatically from transient public API errors', async ({ page }) => {
+  const failures = ['**/api/schedule/current', '**/api/leaderboard', '**/api/puzzles/content/**'];
+  for (const url of failures) {
+    await page.route(url, route => route.fulfill({ status: 500, contentType: 'text/plain', body: 'FUNCTION_INVOCATION_FAILED' }), { times: 1 });
+  }
+  await page.goto('/');
+  await expect(page.locator('#registration form')).toBeVisible();
+  await expect(page.locator('#games').getByRole('tab', { name: /Wordle/ })).toBeVisible();
+  await expect(page.locator('#leaderboard').getByRole('status')).toHaveCount(0);
+  await expect(page.locator('[role=alert]')).toHaveCount(0);
+  await expect(page.getByText('Echipe Înregistrate Live', { exact: true })).toBeVisible();
+});
+
+test('an unavailable uploaded logo falls back to the static artwork', async ({ page }) => {
+  await page.route('**/api/schedule/current', async route => {
+    const data = await (await route.fetch()).json();
+    data.website.logo = '/api/website/images/unavailable';
+    await route.fulfill({ json: data });
+  });
+  await page.goto('/');
+  await expect(page.locator('#registration form')).toBeVisible();
+  await expect(page.locator('#hero img')).toHaveAttribute('src', '/logo-hero.webp');
+  await expect.poll(() => page.locator('#hero img').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
 });
 
 test('waitlist signup and admin approval work; all bilingual email previews render', async ({ page }) => {

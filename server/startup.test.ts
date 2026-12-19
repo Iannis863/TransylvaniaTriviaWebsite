@@ -3,6 +3,51 @@ import assert from "node:assert/strict";
 import { retryableInitialization, startupFailure } from "./startup.js";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { initializeDatabase } from "./database-init.js";
+
+test("the serverless entry point loads as native Node ESM without a bundler or tsx loader", async t => {
+  const run = promisify(execFile);
+  const dir = await mkdtemp(resolve("node_modules", ".api-smoke-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await writeFile(resolve(dir, "package.json"), '{"type":"module"}');
+  await run(process.execPath, ["node_modules/typescript/bin/tsc", "--noCheck", "--module", "esnext",
+    "--target", "es2022", "--moduleResolution", "bundler", "--allowJs", "--outDir", dir, "--rootDir", ".", "api/index.js"]);
+  await run(process.execPath, ["--input-type=module", "-e", `
+    const { default: handler } = await import("./api/index.js");
+    if (typeof handler !== "function") throw new Error("Missing Vercel handler");
+  `], { cwd: dir, env: { ...process.env, NODE_OPTIONS: "", VERCEL: "1", NODE_ENV: "production" } });
+});
+
+test("a configured database starts with one read, while new and changed schemas still initialize under lock", async () => {
+  const secret = "s".repeat(48);
+  for (const mode of ["ready", "new", "upgrade"]) {
+    const calls: string[] = [];
+    let released = false;
+    const client = {
+      async query(sql: string) {
+        calls.push(sql);
+        if (calls.length === 1) {
+          if (mode === "new") throw Object.assign(new Error("Missing table"), { code: "42P01" });
+          return { rows: mode === "ready" ? [{ value: secret }] : [] };
+        }
+        return { rows: sql.includes("WHERE key = 'session_secret'") ? [{ value: secret }] : [] };
+      },
+      release() { released = true; },
+    };
+    const pool = { connect: async () => client } as unknown as Parameters<typeof initializeDatabase>[0];
+    assert.equal(await initializeDatabase(pool, "apply schema"), secret);
+    assert.ok(released);
+    if (mode === "ready") assert.equal(calls.length, 1);
+    else {
+      assert.equal(calls[1], "BEGIN");
+      assert.match(calls[2], /pg_advisory_xact_lock/);
+      assert.ok(calls.includes("apply schema"));
+      assert.equal(calls.at(-1), "COMMIT");
+    }
+  }
+});
 
 test("concurrent cold-start requests share failure and recover on the next request", async () => {
   let attempts = 0;

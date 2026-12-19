@@ -36,10 +36,11 @@ export default function MiniGamesHub() {
   const content = useQuery<PuzzleContent>({
     queryKey: ["games-content", week.weekIndex, language],
     queryFn: async () => {
-      const response = await fetch(`/api/puzzles/content/${week.weekIndex}?language=${language}`);
+      const response = await fetch(`/api/puzzles/content/${week.weekIndex}?language=${language}`, { signal: AbortSignal.timeout?.(12000) });
       if (!response.ok) throw new Error();
       return response.json();
     },
+    retry: 1, retryDelay: 500,
     staleTime: 30000, refetchOnWindowFocus: true, refetchInterval: 60000,
   });
   const [nearGames, setNearGames] = useState(() => location.hash === "#games");

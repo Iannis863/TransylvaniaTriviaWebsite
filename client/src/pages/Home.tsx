@@ -6,6 +6,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { useAuth } from "@/lib/auth-context";
 import type { ActiveEditionState } from "@shared/schedule";
 import Navbar from "@/components/Navbar";
+import SiteLogo from "@/components/SiteLogo";
 import HeroSection from "@/components/HeroSection";
 import LiveRegistrationSection from "@/components/LiveRegistrationSection";
 import RegisteredTeamsGrid, { type RegisteredTeamItem } from "@/components/RegisteredTeamsGrid";
@@ -68,8 +69,15 @@ export default function Home() {
     try {
       const initial = window.initialSchedule;
       delete window.initialSchedule;
-      const state: ScheduleResponse | null = initial ? await initial :
-        await fetch("/api/schedule/current", { signal: controller.signal }).then(response => response.ok ? response.json() : null);
+      let state = initial ? await initial : null;
+      if (!state?.currentEdition) {
+        // Give a transient cold-start failure one more chance before showing Retry.
+        if (initial) await new Promise(resolve => setTimeout(resolve, 500));
+        if (controller.signal.aborted) return;
+        const signal = AbortSignal.any?.([controller.signal, AbortSignal.timeout(12000)]) ?? controller.signal;
+        const response = await fetch("/api/schedule/current", { signal });
+        if (response.ok) state = await response.json();
+      }
       if (!state?.currentEdition) throw new Error("Registration data unavailable");
       if (controller.signal.aborted) return;
       setIsWaitlistOnly(state.isFull);
@@ -89,11 +97,13 @@ export default function Home() {
     const timer = setInterval(fetchRegistrations, 60000);
     window.addEventListener("registration-updated", fetchRegistrations);
     window.addEventListener("focus", fetchRegistrations);
+    window.addEventListener("online", fetchRegistrations);
     return () => {
       clearInterval(timer);
       registrationsRequest.current?.abort();
       window.removeEventListener("registration-updated", fetchRegistrations);
       window.removeEventListener("focus", fetchRegistrations);
+      window.removeEventListener("online", fetchRegistrations);
     };
   }, [fetchRegistrations]);
 
@@ -157,7 +167,7 @@ export default function Home() {
 
       {/* Top Navbar */}
       <Navbar
-        logo={scheduleState ? smallLogo(website.logo) : undefined}
+        logo={smallLogo(website.logo)}
         activeSection={activeSection}
         onNavigate={handleNavigate}
         editionLabel={scheduleState ? t("Ediția #{0} • {1}", [scheduleState.editionNumber, displayDate]) : t("Se încarcă…")}
@@ -173,9 +183,13 @@ export default function Home() {
             registeredCount={registeredTeams.length}
             maxTeams={scheduleState.currentEdition.maxTeams}
           /> : <section className="flex min-h-[92dvh] flex-col items-center px-4 pt-28 sm:pt-36">
-            <div className="mt-16 mb-2 aspect-square w-[282px] sm:w-[352px] md:w-[422px] lg:w-[440px]" aria-hidden="true" />
+            <SiteLogo src={smallLogo(defaultWebsite.logo)} width={144} height={144} fetchPriority="high"
+              className="mt-16 mb-2 aspect-square h-auto w-[282px] sm:w-[352px] md:w-[422px] lg:w-[440px] object-contain" />
             <h1 className="text-center text-3xl sm:text-5xl font-heading tracking-widest text-gold-gradient">{t("QUIZ SĂPTĂMÂNAL")}</h1>
-            {!teamsError && <p role="status" className="py-8">{t("Se încarcă…")}</p>}
+            {!teamsError ? <p role="status" className="py-8">{t("Se încarcă…")}</p> :
+              <button onClick={fetchRegistrations} disabled={isLoadingTeams} className="py-8 text-amber-300 underline">
+                {isLoadingTeams ? t("Se încarcă…") : t("Reîncearcă")}
+              </button>}
           </section>}
         </div>
 

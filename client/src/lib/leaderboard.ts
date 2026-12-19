@@ -6,10 +6,12 @@ export function useLeaderboard(enabled = true) {
     queryKey: ["leaderboard"],
     enabled,
     queryFn: async () => {
-      const response = await fetch("/api/leaderboard", { cache: "no-store" });
+      const response = await fetch("/api/leaderboard", { cache: "no-store", signal: AbortSignal.timeout?.(12000) });
       if (!response.ok) throw new Error("Leaderboard unavailable");
       return response.json();
     },
+    retry: 1,
+    retryDelay: 500,
     refetchInterval: 60000,
     staleTime: 30000,
   });
