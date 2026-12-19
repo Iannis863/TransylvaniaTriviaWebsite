@@ -1,5 +1,5 @@
 import { t, useLanguage } from "@/lib/i18n";
-import { useState, useEffect, useMemo, useRef, lazy, Suspense } from "react";
+import { useState, useEffect, useRef, lazy, Suspense } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { useQuery } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
@@ -22,19 +22,49 @@ const TargetGame = lazy(() => import("./games/TargetGame"));
 const TimelineGame = lazy(() => import("./games/TimelineGame"));
 const ConnectionsGame = lazy(() => import("./games/ConnectionsGame"));
 const GlobleGame = lazy(() => import("./games/GlobleGame"));
-import { getWeeklyGameData } from "@/lib/weeklyGames";
-import { getEditionForWeek, getPuzzleWeekId } from "@/lib/weeklyEngine";
+import type { WeeklyGameData } from "@/lib/weeklyGames";
+import { getPuzzleWeekId } from "@/lib/weeklyEngine";
 import { usePuzzleWeek } from "@/hooks/use-puzzle-week";
 import SecretClueModal from "./games/SecretClueModal";
+
+type PuzzleContent = WeeklyGameData & { edition: { id: string; seasonNumber: number; editionNumber: number } | null };
 
 export default function MiniGamesHub() {
   const { user, team } = useAuth();
   const week = usePuzzleWeek();
+  const language = useLanguage();
+  const content = useQuery<PuzzleContent>({
+    queryKey: ["games-content", week.weekIndex, language],
+    queryFn: async () => {
+      const response = await fetch(`/api/puzzles/content/${week.weekIndex}?language=${language}`);
+      if (!response.ok) throw new Error();
+      return response.json();
+    },
+    staleTime: 30000, refetchOnWindowFocus: true, refetchInterval: 60000,
+  });
+  const [nearGames, setNearGames] = useState(() => location.hash === "#games");
+  useEffect(() => {
+    if (nearGames) return;
+    const warmGames = () => {
+      setNearGames(true);
+      void Promise.all([import("./games/WordleGame"), import("./games/TargetGame"), import("./games/TimelineGame"), import("./games/ConnectionsGame")]).catch(() => {});
+    };
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) warmGames();
+    }, { rootMargin: "1100px" });
+    observer.observe(document.getElementById("games")!);
+    const timer = window.setTimeout(warmGames, 1800);
+    return () => { observer.disconnect(); clearTimeout(timer); };
+  }, [!!content.data, nearGames]);
+  if (!content.data) return <section id="games" className="min-h-[700px] py-24 text-center text-purple-200">
+    {content.isError ? <button onClick={() => content.refetch()}>{t("Reîncearcă")}</button> : <GameLoading />}
+  </section>;
   // Remount every game, its guesses, and its completion state together on a week/account change.
-  return <WeeklyGames key={`${week.weekIndex}:${week.isPreview}:${user?.id ?? "guest"}:${team?.id ?? "none"}`} {...week} />;
+  return <WeeklyGames nearGames={nearGames} weeklyData={content.data} key={`${week.weekIndex}:${week.isPreview}:${user?.id ?? "guest"}:${team?.id ?? "none"}`} {...week} />;
 }
 
-function WeeklyGames({ weekIndex, isPreview }: { weekIndex: number; isPreview: boolean }) {
+function WeeklyGames({ weekIndex, isPreview, weeklyData, nearGames }: { nearGames: boolean; weekIndex: number; isPreview: boolean; weeklyData: PuzzleContent }) {
+  const { edition } = weeklyData;
   const { user, team } = useAuth();
   const { toast } = useToast();
   const [activeGameTab, setActiveGameTab] = useState("wordle");
@@ -47,8 +77,6 @@ function WeeklyGames({ weekIndex, isPreview }: { weekIndex: number; isPreview: b
   const [isResetting, setIsResetting] = useState(false);
   const [isResetDialogOpen, setIsResetDialogOpen] = useState(false);
   const language = useLanguage();
-  const weeklyData = useMemo(() => getWeeklyGameData(weekIndex, language), [weekIndex, language]);
-  const edition = getEditionForWeek(weekIndex);
   const weekId = getPuzzleWeekId(weekIndex);
   const [resetVersion, setResetVersion] = useState(0);
   const mounted = useRef(true);
@@ -139,7 +167,7 @@ function WeeklyGames({ weekIndex, isPreview }: { weekIndex: number; isPreview: b
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           teamId: team.id,
-          weekId,
+          weekId, language,
           gameType,
           isSolved: true,
           solvedByUserId: user.id,
@@ -367,7 +395,7 @@ function WeeklyGames({ weekIndex, isPreview }: { weekIndex: number; isPreview: b
                 <span className="animate-spin mr-2 w-6 h-6 border-2 border-purple-500 border-t-transparent rounded-full" />
                  {t("Se încarcă progresul echipei...")} </div>
             ) : (
-              <Tabs key={`${resetVersion}:${language}`} value={activeGameTab} onValueChange={selectGame} className="w-full">
+              <Tabs key={`${resetVersion}:${language}:${JSON.stringify(weeklyData)}`} value={activeGameTab} onValueChange={selectGame} className="w-full">
 
                 <TabsList className="w-full grid grid-cols-2 sm:grid-cols-5 bg-purple-950/80 border border-purple-700/50 p-1.5 rounded-2xl mb-8 h-auto gap-1 sm:gap-2 items-center justify-center">
                   {gamesConfig.map((g) => {
@@ -377,6 +405,7 @@ function WeeklyGames({ weekIndex, isPreview }: { weekIndex: number; isPreview: b
                     <TabsTrigger
                       key={g.id}
                       value={g.id}
+                      onPointerEnter={() => { if (g.id === "globle") void import("./games/GlobleGame").catch(() => {}); }}
                       className="w-full last:col-span-2 sm:last:col-span-1 data-[state=active]:bg-amber-400 data-[state=active]:text-purple-950 font-heading text-xs sm:text-sm md:text-base tracking-wider flex items-center justify-center gap-1.5 sm:gap-2 py-2.5 sm:py-3 px-1.5 sm:px-3 rounded-xl transition-all h-full min-w-0"
                     >
                       <Icon className="w-4 h-4 flex-shrink-0" />
@@ -389,7 +418,7 @@ function WeeklyGames({ weekIndex, isPreview }: { weekIndex: number; isPreview: b
 
               {/* TAB 1: WORDLE */}
               <TabsContent value="wordle" forceMount className="data-[state=inactive]:hidden">
-                {visitedGames.has("wordle") && (
+                {!nearGames ? <div className="min-h-[640px]" /> : visitedGames.has("wordle") && (
                 <Suspense fallback={<GameLoading />}>
                 <WordleGame
                   isActive={activeGameTab === "wordle"}

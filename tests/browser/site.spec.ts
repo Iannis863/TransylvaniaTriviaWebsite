@@ -2,7 +2,8 @@ import { test, expect, type Page } from '@playwright/test';
 
 const unique = (prefix: string) => `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 async function openAuth(page: Page) {
-  await page.locator('#team').getByRole('button', { name: 'AUTENTIFICARE / ÎNREGISTRARE', exact: true }).click();
+  if (page.viewportSize()!.width < 1280) await page.getByRole('button', { name: 'Deschide meniul' }).click();
+  await page.getByRole('button', { name: 'AUTENTIFICARE', exact: true }).click();
   return page.getByRole('dialog');
 }
 async function registerAccount(page: Page, name: string, email: string) {
@@ -36,14 +37,15 @@ test('public sections, bilingual controls, calendar, responsive assets, and 404 
   await expect(page.getByRole('button', { name: 'Română', exact: true })).toHaveCSS('background-image', /linear-gradient/);
   await expect(page.locator('h1')).toContainText('QUIZ SĂPTĂMÂNAL');
   await noOverflow(page);
-  for (const id of ['registration', 'games', 'rulebook', 'team', 'prizes']) await expect(page.locator(`#${id}`)).toBeAttached();
+  for (const id of ['registration', 'games', 'rulebook', 'prizes']) await expect(page.locator(`#${id}`)).toBeAttached();
   await page.getByRole('button', { name: 'Calendar', exact: true }).click();
   await expect(page.getByRole('dialog')).toBeVisible();
   const calendar = page.getByRole('dialog');
   for (const season of [1, 2]) {
     await calendar.getByRole('button', { name: new RegExp(`^Sezonul ${season}:`) }).click();
     await expect(calendar.locator('time')).toHaveCount(15);
-    const schedule = (await import('../../shared/schedule')).getFullSchedule().filter(edition => edition.seasonNumber === season);
+    const published: import('../../shared/schedule').ScheduleEdition[] = await (await page.request.get('/api/schedule/all')).json();
+    const schedule = published.filter(edition => edition.seasonNumber === season);
     for (const edition of schedule) {
       await expect(calendar.getByText(edition.theme, { exact: true })).toHaveCount(0);
       await expect(calendar.getByText(edition.description, { exact: true })).toHaveCount(0);
@@ -107,6 +109,7 @@ test('account creation, team creation, captain booking, profile reload, logout a
   await page.goto('/');
   const name = unique('Captain'); const email = `${name}@example.test`;
   await registerAccount(page, name, email);
+  await page.goto('/echipa');
   await page.locator('#team').getByRole('button', { name: 'FORMEAZĂ SAU INTRĂ ÎNTR-O ECHIPĂ', exact: true }).click();
   await page.getByRole('dialog').getByLabel('Nume Echipă', { exact: true }).fill(name);
   await page.getByRole('dialog').getByRole('button', { name: 'FORMEAZĂ ECHIPA & GENEREAZĂ COD', exact: true }).click();
@@ -114,6 +117,7 @@ test('account creation, team creation, captain booking, profile reload, logout a
   const me = await (await page.request.get('/api/auth/me')).json();
   expect(me.user.role).toBe('TEAM_LEADER'); expect(me.team.name).toBe(name);
   await noOverflow(page);
+  await page.goto('/');
   await page.locator('#registration').getByRole('button', { name: '1-CLICK ÎNSCRIERE ECHIPĂ', exact: true }).click();
   await expect(page.locator('#registration').getByText('LOCUL VOSTRU ESTE CONFIRMAT!', { exact: true })).toBeVisible();
   await page.goto('/cont');
@@ -136,19 +140,25 @@ test('account creation, team creation, captain booking, profile reload, logout a
   expect((await page.request.get('/api/auth/me')).status()).toBe(200);
 });
 
-test('invitation link is consumed once after signup and preserves its destination', async ({ page, playwright }) => {
+test('old team links open the Romanian team page and retain query parameters', async ({ page }) => {
+  await page.goto('/team?source=welcome');
+  await expect(page).toHaveURL(/\/echipa\?source=welcome$/);
+  await expect(page.locator('#team')).toBeVisible();
+});
+
+test('invitation link is consumed once after signup and preserves its destination', async ({ page, playwright, isMobile }) => {
   const captain = await playwright.request.newContext({ baseURL: 'http://127.0.0.1:4177' });
   const name = unique('Invite');
   expect((await captain.post('/api/auth/register', { data: { name, email: `${name}@example.test`, password: 'audit-password-123' } })).status()).toBe(201);
   const team = await (await captain.post('/api/teams', { data: { name } })).json();
   let joins = 0;
   page.on('request', request => { if (request.url().endsWith('/api/teams/join')) joins++; });
-  await page.goto(`/?join=${team.inviteCode}#team`);
+  await page.goto(isMobile ? `/echipa?join=${team.inviteCode}` : `/?join=${team.inviteCode}#team`);
   await expect(page.getByRole('dialog')).toBeVisible();
   await registerAccount(page, 'Invited Member', `${unique('member')}@example.test`);
   await expect.poll(async () => (await (await page.request.get('/api/auth/me')).json()).user.teamId).toBe(team.id);
   expect(joins).toBe(1);
-  await expect(page).toHaveURL(/\/#team$/);
+  await expect(page).toHaveURL(/\/echipa$/);
   await noOverflow(page);
   await captain.dispose();
 });
@@ -197,11 +207,13 @@ test('all games load in both languages and switching tabs retains unfinished inp
 });
 
 test('a failed teams request shows retry and recovers without reporting an empty event', async ({ page }) => {
-  await page.route('**/api/registrations/active*', route => route.fulfill({ status: 503, contentType: 'application/json', body: '{"message":"Unavailable"}' }));
+  await page.route('**/api/schedule/current*', route => route.fulfill({ status: 503, contentType: 'application/json', body: '{"message":"Unavailable"}' }));
   await page.goto('/');
   await expect(page.getByRole('alert').filter({ hasText: 'Lista echipelor nu a putut fi actualizată.' })).toBeVisible();
   await expect(page.getByText('Încă nu s-a înregistrat nicio echipă.', { exact: true })).toBeHidden();
-  await page.unroute('**/api/registrations/active*');
+  await expect(page.locator('body')).not.toContainText(/cincin/i);
+  await expect(page.locator('body')).not.toContainText('Observatorului');
+  await page.unroute('**/api/schedule/current*');
   await page.getByRole('alert').getByRole('button', { name: 'Reîncearcă', exact: true }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'Lista echipelor nu a putut fi actualizată.' })).toBeHidden();
 });
@@ -282,7 +294,6 @@ test('leaderboard Excel preview, weekly updates, manual links, filters, ties, an
   await page.getByLabel('Parolă de Administrator', { exact: true }).fill('browser-test-admin');
   await page.getByRole('button', { name: 'Autentifică-te', exact: true }).click();
   await page.getByRole('button', { name: 'Clasament', exact: true }).click();
-  await page.getByLabel('Anul de început al sezonului', { exact: true }).fill('2026');
   await page.getByLabel('Sezon', { exact: true }).selectOption('1');
   const sample = await readFile('tests/fixtures/leaderboard-example.xlsx');
   await page.getByLabel('Fișier Excel (.xlsx, maximum 2 MB)', { exact: true }).setInputFiles({ name: 'Grading Sheet Overall.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: sample });
@@ -302,7 +313,9 @@ test('leaderboard Excel preview, weekly updates, manual links, filters, ties, an
   const first = leaderboard.getByRole('row').filter({ hasText: registeredName });
   await expect(first).toContainText('65,75');
   await expect(first).toContainText('Echipa ta');
+  await page.goto('/echipa');
   await expect(page.locator('#team').getByText('65,75 Puncte', { exact: true })).toBeVisible();
+  await page.goto('/#leaderboard');
   await expect(first.getByRole('cell').first()).toHaveText('1');
   const second = leaderboard.getByRole('row').filter({ hasText: '5 Oameni Furioși' });
   await expect(second.getByRole('cell').first()).toHaveText('1');

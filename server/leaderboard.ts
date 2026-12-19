@@ -1,7 +1,8 @@
+import { calendar } from "./calendar.js";
 import ExcelJS from "exceljs";
 import { unzipSync } from "fflate";
 import { randomUUID } from "node:crypto";
-import { getEditionDateTime, getFullSchedule } from "../shared/schedule.js";
+import { getEditionDateTime } from "../shared/schedule.js";
 import { leaderboardNameKey, leaderboardScoreKey, type LeaderboardIdentity, type LeaderboardSeason, type PublicLeaderboard } from "../shared/leaderboard.js";
 import type { IStorage } from "./storage.js";
 
@@ -44,7 +45,9 @@ export async function parseLeaderboard(buffer: Buffer): Promise<ImportedLeaderbo
     });
     const sheet = candidates.find(item => item.name === "Overall Ranking") ?? (candidates.length === 1 ? candidates[0] : undefined);
     if (!sheet) fail("Nu am găsit tabelul. Prima coloană trebuie să fie «Numele echipei» sau «Team name».");
-    if (sheet.rowCount > 2001 || sheet.columnCount > 102) fail("Tabelul poate avea maximum 2000 de echipe și 100 de ediții.");
+    // Bound the amount of work even for sparse workbooks without capping season length.
+    if (sheet.rowCount > 2001 || sheet.rowCount * sheet.columnCount > 2001 * 102) fail("Fișierul Excel este prea complex. Încarcă doar tabelul de clasament.");
+    const seenEditions = new Set<number>();
     const columns: { column: number; edition: number }[] = [];
     let totalColumn = 0;
     for (let column = 2; column <= sheet.columnCount; column++) {
@@ -55,9 +58,10 @@ export async function parseLeaderboard(buffer: Buffer): Promise<ImportedLeaderbo
         totalColumn = column; continue;
       }
       const match = /^(?:editia|editie|edition)\s*#?\s*(\d+)$/.exec(header);
-      if (!match || Number(match[1]) < 1 || Number(match[1]) > 100) fail("Coloanele trebuie să fie «Ediția 1», «Ediția 2» etc., urmate de «Scor Final».");
+      if (!match || Number(match[1]) < 1 || !Number.isSafeInteger(Number(match[1]))) fail("Coloanele trebuie să fie «Ediția 1», «Ediția 2» etc., urmate de «Scor Final».");
       const edition = Number(match[1]);
-      if (columns.some(item => item.edition === edition)) fail("Tabelul conține coloane duplicate.");
+      if (seenEditions.has(edition)) fail("Tabelul conține coloane duplicate.");
+      seenEditions.add(edition);
       columns.push({ column, edition });
     }
     if (!columns.length || !totalColumn || totalColumn < Math.max(...columns.map(item => item.column))) fail("Coloanele trebuie să fie «Ediția 1», «Ediția 2» etc., urmate de «Scor Final».");
@@ -92,7 +96,9 @@ export async function parseLeaderboard(buffer: Buffer): Promise<ImportedLeaderbo
 }
 
 export async function planLeaderboardImport(source: IStorage, imported: ImportedLeaderboard, startYear: number, number: number, now = new Date()) {
-  const schedule = getFullSchedule(startYear, new Date(`${startYear}-07-01T12:00:00Z`)).filter(item => item.seasonNumber === number);
+  const data = await calendar(source, new Date(`${startYear}-07-01T12:00:00Z`));
+  if (!data.seasons.some(item => item.number === number && item.startYear === startYear)) fail("Selectează un sezon valid.");
+  const schedule = data.editions.filter(item => item.seasonNumber === number);
   const editionDates = new Map(schedule.map(item => [item.editionNumber, getEditionDateTime(item)]));
   for (const edition of imported.editions) {
     const date = editionDates.get(edition);
@@ -119,7 +125,7 @@ export async function planLeaderboardImport(source: IStorage, imported: Imported
     editions.push({ number: edition, eventDate: editionDates.get(edition)!.toISOString(), scores: Object.fromEntries(importedRows.filter(item => item.row.scores[edition] !== undefined).map(item => [item.identity.id, item.row.scores[edition]])) });
   }
   editions.sort((a, b) => a.number - b.number);
-  const season: LeaderboardSeason = { id, startYear, number, updatedAt: now, data: { editions } };
+  const season: LeaderboardSeason = { id, startYear, number, updatedAt: now, data: { editions, name: number > 2 ? data.seasons.find(item => item.number === number)?.name : undefined } };
   validateLinks(Array.from(byName.values()), [...seasons.filter(item => item.id !== id), season]);
   return { season, changed, autoLinked, teams: imported.rows.length, editions: imported.editions, totalWarnings: imported.totalWarnings,
     rows: imported.rows.map(row => ({ name: row.name, scores: row.scores, total: Object.values(row.scores).reduce((sum, value) => sum + value, 0) })) };
@@ -141,7 +147,7 @@ export function validateLinks(identities: LeaderboardIdentity[], seasons: Leader
 export function publicLeaderboard(identities: LeaderboardIdentity[], seasons: LeaderboardSeason[], teams: { id: string; name: string }[], now = new Date()): PublicLeaderboard {
   const names = new Map(teams.map(team => [team.id, team.name]));
   const rows = new Map<string, PublicLeaderboard["rows"][number]>();
-  const published = seasons.map(season => ({ ...season, data: { editions: season.data.editions.filter(edition => new Date(edition.eventDate) < now) } })).filter(season => season.data.editions.length);
+  const published = seasons.map(season => ({ ...season, data: { ...season.data, editions: season.data.editions.filter(edition => new Date(edition.eventDate) < now) } })).filter(season => season.data.editions.length);
   for (const identity of identities) {
     const linked = identity.teamId && names.has(identity.teamId) ? identity.teamId : null;
     const id = linked ? `team:${linked}` : identity.id;
@@ -154,5 +160,5 @@ export function publicLeaderboard(identities: LeaderboardIdentity[], seasons: Le
       row.total += units; rows.set(id, row);
     }
   }
-  return { seasons: published.sort((a, b) => b.startYear - a.startYear || b.number - a.number).map(season => ({ id: season.id, startYear: season.startYear, number: season.number, updatedAt: season.updatedAt.toISOString(), editions: season.data.editions.map(({ number, eventDate }) => ({ number, eventDate })) })), rows: Array.from(rows.values()) };
+  return { seasons: published.sort((a, b) => b.startYear - a.startYear || b.number - a.number).map(season => ({ id: season.id, name: season.data.name, startYear: season.startYear, number: season.number, updatedAt: season.updatedAt.toISOString(), editions: season.data.editions.map(({ number, eventDate }) => ({ number, eventDate })) })), rows: Array.from(rows.values()) };
 }

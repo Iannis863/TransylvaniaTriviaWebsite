@@ -1,6 +1,6 @@
 # Transilvania Trivia
 
-The Romanian/English website for the weekly quiz at Insomnia Cafe & Bistro in Cluj-Napoca. It handles event registration, accounts and teams, five weekly games, historical leaderboards, theme suggestions, administrator tools, and independent custom events such as `/hermes`.
+The Romanian/English website for the weekly quiz in Cluj-Napoca. It handles event registration, accounts and teams, five weekly games, historical leaderboards, administrator tools, and independent custom events such as `/hermes`.
 
 This README describes the current application. The dated reports in [`docs/`](docs/) record earlier implementation and audit results; their older setup instructions and test counts may have been superseded.
 
@@ -40,25 +40,41 @@ The frontend uses React 18, TypeScript, Wouter, TanStack Query, Tailwind CSS, Fr
 
 | URL | Behavior |
 | --- | --- |
-| `/` | Main site: event details/calendar, registration, confirmed teams, weekly games, leaderboard, rulebook, team area, prizes, and footer. Section links use hash anchors. |
-| `/cont` | Signed-in profile, account details, team management, and theme history. |
+| `/` | Main site: event details/calendar, registration, confirmed teams, weekly games, leaderboard, prizes and venue, how to play and footer. Section links use hash anchors. |
+| `/cont` | Signed-in profile, account details, and team management. |
+| `/echipa` | **Echipa Mea** in the account menu opens this page for team creation, invitations, membership and standings. Old `/team` and `/#team` links and invitations still work. |
 | `/admin` | Separate administrator login and management interface. |
 | `/:slug` | A published custom-event page. Unknown or unpublished events display the not-found page. |
 | `/api/*` | JSON/image API, handled by Express rather than client-side routing. |
 
 Account/admin/custom-event pages and the individual games are loaded on demand. The globe's larger WebGL dependencies load when its game is first opened. A page error boundary provides reload recovery for failed lazy downloads or render errors. Romanian is the default language; the language toggle changes authored interface text and puzzle content without translating user-entered names or event copy.
 
+### Homepage presets
+
+In **Website**, swipe or use the arrows to preview venue, logo, title, subtitle and prize presets. **Adaugă** saves a new option without publishing it. **Activează** puts the selected option on the site. Edits to the active preset go live when saved. Activate another option before deleting a preset.
+
+The default location is CinCin, Str. Observatorului 32–34, Cluj-Napoca. Use `{location}` in custom text to follow the selected short name. The venue also supplies booking messages, the official address, footer and newly queued weekly event emails. Special events keep their own venue. The subtitle accepts `**bold**`. English fields fall back to Romanian when empty.
+
+The homepage receives only active settings with its schedule. The server stores the library and processed images separately in runtime settings. PNG, JPEG and WebP uploads are resized in the admin browser and validated as PNG on the server. In-memory previews lose changes on restart. Restart the development server after backend edits so the API matches the browser code.
+
 ### Weekly events, bookings, and teams
 
-[`shared/schedule.ts`](shared/schedule.ts) defines the authored season calendars and derives the current/next edition, breaks, date, and edition identifier. Dates use `Europe/Bucharest`, including daylight-saving changes. The existing season templates need editorial review for future years; the application does not invent new event dates.
+In **Sezoane & Ediții → Sezoane**, create a named season with its starting year, then add numbered editions using Romanian local date and time. Expand an edition to change its date, bilingual clue, capacity and bookings. **Clasament** imports results for the selected season. **Evenimente speciale** keeps separate event pages and bookings under the same admin tab.
+
+The first calendar edit copies the existing schedule from `shared/schedule.ts` with its IDs intact. From then on, `server/calendar.ts` uses the saved calendar across years. Add future editions explicitly. A date change keeps the edition ID, updates existing registrations and published score dates, and makes registrations eligible for updated emails. The site uses Europe/Bucharest, including daylight saving time. The calendar, localized games and email overrides use namespaced `content:` records in the existing `app_runtime_settings` table. The preview keeps these in memory.
+
+
+In **Echipe & Concurenți**, participants are grouped by team, with a separate list for those who have yet to join one.
 
 Guests register with contact details. A signed-in team captain can instead register the existing account-linked team; the server derives its identity and contact details from the authenticated account. A team can have up to six account members, with invite-code joining and captain-controlled membership/leadership changes.
 
-Weekly capacity starts at 10, expands to 12 after the ninth confirmed team, and to 15 after the eleventh. Further submissions join the waiting list. Administrators manage approvals and overrides. Mutations serialize capacity/duplicate checks, and new registrations respect an existing waiting list. Public responses expose confirmed team information without contact details.
+In **Capacitatea sezonului**, set three capacities and the confirmed-team counts that unlock the second and third stages. The defaults are 10 places, 12 at nine teams and 15 at eleven. Existing and future editions inherit changes unless set to custom thresholds or a fixed capacity. Select **Preia valorile sezonului** to restore inheritance. Saving a policy recalculates capacity without displacing confirmed teams. Before these controls existed, stored limits other than 10, 12 and 15 are treated as manual overrides.
+
+New registrations respect the existing queue even if a place opens. **Acceptă echipa** confirms a waiting team and increases capacity when needed. Each waitlisted registration queues a single organizer alert from and to `contact@transilvaniatrivia.ro` with the team, event, date and admin link. The organizer alert uses the existing email delivery queue and retries only while the team is waiting. Public responses expose confirmed team information without contact details.
 
 ### Weekly games and secret clue
 
-The five games are Wordle, Reach the Target, Timeline, Connections, and Globle. Authored Romanian/English content rotates through 40 weekly sets. Wordle dictionaries and country boundary/name data are runtime assets, not disposable development files.
+The five games are Wordle, Reach the Target, Timeline, Connections, and Globle. The default Romanian/English content rotates through 40 weekly sets. In **Simulator Jocuri**, choose a date in the week and a language to edit all five games. Each language saves independently. Saving does not reset team completions. The server verifies that the target is reachable using the three numbers. Wordle dictionaries and country boundary/name data are runtime assets, not disposable development files.
 
 The reset is **Wednesday at 00:00 in Bucharest**. [`shared/puzzle-week.ts`](shared/puzzle-week.ts) computes calendar-based week boundaries and `week-YYYY-MM-DD` keys. The browser synchronizes with `/api/puzzles/week`, schedules the next reset, and rechecks on focus/visibility changes. A week change remounts the game boards and clears old completion state; stale-week API writes are rejected.
 
@@ -74,15 +90,11 @@ Separate leaderboard identities support teams that do not have website accounts.
 
 ### Custom events and collaborator logos
 
-The custom-event editor controls the name, URL slug, headline, subtitle, Romanian date/time, venue/address, fee label, publication, registration opening, team capacity, three prizes, and optional collaborator name/logo. Custom events use their own registration scope (`event:<id>`), independently of weekly editions. Capacity changes only when the administrator changes it; there is no automatic 10/12/15 progression. Registered events cannot be deleted; unpublish them to remove public access while retaining bookings.
+The custom-event editor controls the name, URL slug, headline, subtitle, Romanian date/time, venue/address, fee label, publication, registration opening, team capacity, three prizes, and optional collaborator name/logo. Custom events use their own registration scope (`event:<id>`), independently of weekly editions. Capacity changes when an administrator edits it or explicitly approves a waiting team at full capacity. Registered events cannot be deleted; unpublish them to remove public access while retaining bookings.
 
 The custom page contains the brand/collaborator logos, authored event details, registration form, confirmed teams, prizes, and a main-site link. It does not include the weekly games or seasonal jackpot.
 
 PNG originals are prepared in the admin browser before upload: proportions and transparency are preserved, fully transparent outer margins are trimmed, and the artwork fits inside a centered square of at most 1024px and 1 MiB. Inputs may be up to 20 MiB, 128 MiPixels, and 16384px per side, including 10660 × 10660 images. Above 40 MiPixels the browser must return a requested proportional working bitmap of at most 2048px per edge; unsupported resizing produces a friendly error rather than an unrestricted image fallback. Browser decoding can still require temporary native memory. The server independently validates the prepared PNG. Only published collaboration events expose their logo publicly; draft previews require admin authentication.
-
-### Theme suggestions
-
-`ThemeValidator` submits a proposed quiz topic to the server. The active scoring engine combines recognized subject domains, Wikipedia article/category data, and public trivia-source signals, with bounded in-process caches and timeout/fallback handling. The result is guidance on a topic's suitability and breadth. Signed-in teams can submit suggestions; administrators approve, reject, or delete them. This scoring code remains in use even though it is separate from weekly puzzle content.
 
 ### Authentication, administration, and email
 
@@ -92,7 +104,7 @@ Administrator access uses a **separate persisted credential**, checked through `
 
 Emails include welcome, reset-code, confirmed/waiting registration, reminders, and current-week game-completion messages. Linked-team mail resolves actual team members with individual greetings; guests notify the submitted contact. Registration messages follow the signup language, while welcome/game-completion messages follow each recipient's account language. Delivery records are durable in production, with leases, retry state, relevance checks, and provider idempotency keys. Missing Resend credentials or failed requests leave queued messages pending; provider acceptance does not prove inbox delivery.
 
-Weekly reminders become eligible after noon Bucharest time on event day; custom-event reminders use the preceding 24-hour window. A long-running server checks mail every five minutes. Vercel calls `/api/cron/notifications` at **10:00 UTC daily**, as configured in `vercel.json`; `CRON_SECRET` protects the endpoint. Daily cron means a failed run may need a manual retry before the event. The admin email section previews templates and shows delivery state; previewing does not send mail.
+Weekly reminders become eligible after noon Bucharest time on event day; custom-event reminders use the preceding 24-hour window. A long-running server checks mail every five minutes. Vercel calls `/api/cron/notifications` at **10:00 UTC daily**, as configured in `vercel.json`; `CRON_SECRET` protects the endpoint. Daily cron means a failed run may need a manual retry before the event. The admin email section previews messages and shows delivery state. Edit the subject and introduction per template, audience and interface language. Use `{name}` and `{team}` where shown. Saving blank fields restores the defaults. Previewing sends no mail.
 
 ## Project layout and component guide
 
@@ -118,8 +130,8 @@ All paths below are relative to `client/src/`.
 | --- | --- |
 | `main.tsx`, `App.tsx` | Mount React/styles; install query/auth providers, language control, toast host, error boundary, and routes. |
 | `pages/Home.tsx` | Compose the homepage, load current schedule/team data, poll updates, and synchronize navigation/section highlighting. |
-| `pages/Account.tsx` | Profile editing, team/account actions, and personal theme history. |
-| `pages/AdminPanel.tsx` | Admin authentication and tabs for editions, registrations, teams, users, themes, simulator, email, leaderboards, and custom events. |
+| `pages/Account.tsx` | Profile editing and team/account actions. |
+| `pages/AdminPanel.tsx` | Admin authentication and tabs for editions, registrations, teams and users, Website, simulator, email, leaderboards, and custom events. |
 | `pages/CustomEvent.tsx` | Load and render a standalone published event, registration state, and optional collaboration header. |
 | `pages/not-found.tsx` | Missing-page response and link home. |
 | `components/Navbar.tsx` | Desktop navigation, mobile menu, authentication/profile entry, and animated active-section indicator. |
@@ -136,11 +148,11 @@ All paths below are relative to `client/src/`.
 | `components/games/SecretClueModal.tsx` | Present the eligible week's revealed clue. |
 | `components/LeaderboardSection.tsx` | Overall/season/edition standings, sorting/ranks, filters, and bilingual labels. |
 | `components/RulebookSection.tsx` | Current rules, quiz format, and special mechanics. |
-| `components/ThemeValidator.tsx` | Interactive topic scoring, feedback, and authenticated suggestion submission. |
 | `components/TeamDashboard.tsx` | Team membership, invitations, captain actions, registration status, and linked leaderboard standing. |
 | `components/AuthModal.tsx` | Login, signup, password reset, and team creation/joining flows. |
 | `components/PrizesSection.tsx` | Shared prize illustrations and descriptions; weekly jackpot/venue content appears only in weekly mode. |
 | `components/FooterSection.tsx` | Venue, social/contact information, and footer navigation. |
+| `components/AdminWebsite.tsx` | Preview, edit and activate saved homepage configurations. |
 | `components/AdminCustomEvents.tsx` | Event editor, publication/capacity controls, booking management, prizes, and logo preparation/preview. |
 | `components/AdminLeaderboard.tsx` | Workbook preview/publish and account-team identity linking. |
 | `components/AdminEmails.tsx` | Bilingual email previews, provider configuration state, and delivery history. |
@@ -171,7 +183,7 @@ All paths below are relative to `client/src/`.
 | Module | Responsibility |
 | --- | --- |
 | `api/index.js` | Lazy/retryable database initialization, Express/security/body parsers, health endpoint, routes, static/Vite integration, Vercel handler, and self-hosted server startup. |
-| `server/routes.ts` | Account/team/week/game/theme/admin APIs; install the dedicated feature routers. |
+| `server/routes.ts` | Account/team/week/game/admin APIs; install the dedicated feature routers. |
 | `server/booking.ts`, `server/team-service.ts` | Booking/approval rules and serialized membership/leadership operations. |
 | `server/custom-event-routes.ts`, `server/custom-events.ts` | Event APIs, public/admin views, validation, fixed-capacity mutations, and lifecycle/rescheduling rules. |
 | `server/custom-event-logo.ts` | Independent PNG structure/size/CRC/decompression validation for saved logos. |
@@ -184,7 +196,6 @@ All paths below are relative to `client/src/`.
 | `server/notifications.ts` | Resolve recipients, queue/deduplicate messages, lease/retry deliveries, and discard obsolete mail. |
 | `server/email.ts`, `server/email-layout.ts` | Localized message payloads/HTML, escaped content, branding, and native HTTP delivery to Resend. |
 | `server/scheduler.ts` | Reminder eligibility, pending-message recovery, and periodic notification runs. |
-| `server/quizzability/` | Active topic evaluation: domain recognition/config, Wikipedia/category and trivia queries, signal computation, bounded caches, and combined explanations. |
 | `server/request-body.ts` | Larger JSON allowance only for prepared custom-event logos; normal API JSON retains its smaller limit. |
 | `server/static.ts`, `server/vite.ts` | Production static files/SPA fallback and development Vite middleware/HMR. |
 | `shared/schema.ts` | Drizzle table models, insert validators, and shared database record types. |
@@ -198,7 +209,7 @@ All paths below are relative to `client/src/`.
 
 Production uses PostgreSQL. URL resolution is `DATABASE_URL`, then `POSTGRES_URL`, `NEON_DATABASE_URL`, and `POSTGRES_PRISMA_URL`. A missing or invalid production connection returns a sanitized 503; the server does not silently switch to empty memory storage.
 
-`shared/schema.ts` describes the current application tables. `schema.sql` is read during startup and explicitly included in the Vercel function bundle. Initialization runs under a PostgreSQL advisory transaction lock; a stored hash avoids repeating unchanged schema/upgrade SQL. Operational records include users, teams, registrations, game progress, themes, password resets, sessions, admin/runtime settings, capacity/clue overrides, email deliveries, leaderboard identities/seasons, and custom events. Existing season/edition tables and compatibility mappings are retained for stored data.
+`shared/schema.ts` describes the current application tables. `schema.sql` is read during startup and explicitly included in the Vercel function bundle. Initialization runs under a PostgreSQL advisory transaction lock; a stored hash avoids repeating unchanged schema/upgrade SQL. Operational records include users, teams, registrations, game progress, password resets, sessions, admin/runtime settings, capacity/clue overrides, email deliveries, leaderboard identities/seasons, and custom events. Existing season/edition tables and compatibility mappings are retained for stored data.
 
 `migrations/` contains the earlier Drizzle migration and snapshot. It is retained as history/tooling context, not the current startup migration runner. Do not apply that old initial migration as a replacement for the current database setup. When intentionally changing the database, review both `shared/schema.ts` and `schema.sql`/initialization behavior and test against a database copy. `npm run db:push` is an explicit maintenance command, not part of normal deployment or local tests.
 
@@ -251,7 +262,7 @@ See [`assets/source/README.md`](assets/source/README.md) for artwork roles. Runt
 
 `vercel.json` builds the API with `@vercel/node`, includes `schema.sql`, builds `dist/public/` as static output, routes `/api/*` to Express, and sends page routes to `index.html`. Set the production database/email/cron settings in the hosting environment. The API configuration uses a 300-second maximum duration; the hosting plan/runtime must support that setting. A self-hosted deployment instead runs `npm run build` followed by `npm start` from the repository root, retaining `schema.sql` and installed server dependencies.
 
-Use `/api/health` to check API/database readiness. Monitor actual hosting logs, cron execution, and provider delivery state separately from a successful local build. Rate limiting currently lives per process; distributed limiting would be a separate infrastructure change. Google Fonts, the globe's external earth texture, and the theme-scoring sources remain network dependencies.
+Use `/api/health` to check API/database readiness. Monitor actual hosting logs, cron execution, and provider delivery state separately from a successful local build. Rate limiting currently lives per process; distributed limiting would be a separate infrastructure change. Google Fonts and the globe's external earth texture remain network dependencies.
 
 After changes, run TypeScript, backend tests, the production build/browser suite, and inspect the relevant UI locally before publishing. The [15 October cleanup audit](docs/infrastructure-cleanup-2026-10-15.md) records removed files/dependencies, retained compatibility pieces, and verification evidence. The `.agents/`, `.claude/`, and `skills-lock.json` files are developer assistant tooling, not application assets; they are intentionally retained. `node_modules/`, `dist/`, test results, editor swap files, and local environment files are ignored generated/local state.
 

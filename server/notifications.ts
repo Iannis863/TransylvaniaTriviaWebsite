@@ -1,3 +1,6 @@
+import { publishedSite } from "./website.js";
+import { emailCopy } from "./email-copy.js";
+import { calendar } from "./calendar.js";
 import { randomUUID } from "node:crypto";
 import { customEventIdFromRegistrationKey, customEventRegistrationKey } from "../shared/custom-events.js";
 import type { Registration, User } from "../shared/schema.js";
@@ -6,15 +9,15 @@ import { bucharestParts } from "../shared/event-time.js";
 import { getPuzzleWeekId, getRealCurrentWeekIndex, getWeekDateRange } from "../shared/puzzle-week.js";
 import { pool } from "./db.js";
 import { storage, type IStorage } from "./storage.js";
-import { buildEventEmail, buildWelcomeEmail, buildGamesCompletedEmail, sendEmail, type EmailKind, type EmailPayload, type EmailResult } from "./email.js";
+import { buildWaitlistAlert, CONTACT_EMAIL, buildEventEmail, buildWelcomeEmail, buildGamesCompletedEmail, sendEmail, type EmailKind, type EmailPayload, type EmailResult } from "./email.js";
 
 const GAME_TYPES = ["WORDLE", "TARGET", "TIMELINE", "CONNECTIONS", "GLOBLE"];
 export const welcomeEmailScope = (userId: string) => `welcome:${userId}`;
 export const gamesEmailScope = (teamId: string, weekId: string) => `games:${teamId}:${weekId}`;
 
-function eventInPuzzleWeek(now: Date) {
+async function eventInPuzzleWeek(source: IStorage, now: Date) {
   const { startDate, endDate } = getWeekDateRange(getRealCurrentWeekIndex(now));
-  return getFullSchedule(bucharestParts(startDate).year, startDate).some(edition => {
+  return (await calendar(source, startDate)).editions.some(edition => {
     const date = getEditionDateTime(edition);
     return date >= startDate && date <= endDate;
   });
@@ -57,7 +60,7 @@ export function registrationEventDate(registration: Registration): Date | undefi
 interface Delivery {
   id: string; registrationId: string | null; scopeKey: string;
   userId: string | null; teamId: string | null; weekId: string | null;
-  kind: EmailKind | "welcome" | "games-completed"; email: string; payload: EmailPayload;
+  kind: EmailKind | "waitlist-admin" | "welcome" | "games-completed"; email: string; payload: EmailPayload;
   eventDate: Date; sentAt: Date | null; lockedUntil: Date | null;
   cancelledAt: Date | null; lastAttemptAt: Date | null; lastError: string | null;
 }
@@ -68,11 +71,18 @@ export class NotificationService {
   private async enqueue(delivery: Delivery) {
     if (this.database) {
       await this.database.query(`INSERT INTO app_email_deliveries (id, registration_id, scope_key, user_id, team_id, week_id, kind, email, payload, event_date)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT DO NOTHING`,
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (scope_key, kind, email) DO UPDATE
+        SET event_date = EXCLUDED.event_date, payload = EXCLUDED.payload, cancelled_at = NULL
+        WHERE EXCLUDED.kind = 'waitlist-admin' AND app_email_deliveries.sent_at IS NULL
+          AND app_email_deliveries.event_date <> EXCLUDED.event_date`,
       [delivery.id, delivery.registrationId, delivery.scopeKey, delivery.userId, delivery.teamId, delivery.weekId, delivery.kind, delivery.email, delivery.payload, delivery.eventDate]);
     } else {
       const key = `${delivery.scopeKey}:${delivery.kind}:${delivery.email}`;
-      if (!this.deliveries.has(key)) this.deliveries.set(key, delivery);
+      const existing = this.deliveries.get(key);
+      if (!existing) this.deliveries.set(key, delivery);
+      else if (delivery.kind === "waitlist-admin" && !existing.sentAt && +existing.eventDate !== +delivery.eventDate) {
+        Object.assign(existing, { eventDate: delivery.eventDate, payload: delivery.payload, cancelledAt: null });
+      }
     }
   }
 
@@ -80,7 +90,7 @@ export class NotificationService {
     await this.enqueue({
       id: randomUUID(), registrationId: null, scopeKey: welcomeEmailScope(user.id), userId: user.id, teamId: null, weekId: null,
       kind: "welcome", email: user.email.trim().toLowerCase(),
-      payload: buildWelcomeEmail({ ...user, language: user.language === "en" ? "en" : "ro" }),
+      payload: buildWelcomeEmail({ ...user, copy: await emailCopy(this.source, "welcome", user.language, user), language: user.language === "en" ? "en" : "ro" }),
       eventDate: new Date(new Date(user.createdAt).getTime() + 7 * 86400000),
       sentAt: null, lockedUntil: null, cancelledAt: null, lastAttemptAt: null, lastError: null,
     });
@@ -88,7 +98,7 @@ export class NotificationService {
   }
 
   async queueGamesCompleted(teamId: string, weekId: string, now = new Date()) {
-    if (weekId !== getPuzzleWeekId(getRealCurrentWeekIndex(now)) || !eventInPuzzleWeek(now)) return;
+    if (weekId !== getPuzzleWeekId(getRealCurrentWeekIndex(now)) || !await eventInPuzzleWeek(this.source, now)) return;
     const progress = await this.source.getPuzzleProgress(teamId, weekId);
     if (!GAME_TYPES.every(type => progress.some(item => item.gameType === type && item.isSolved))) return;
     const team = await this.source.getTeam(teamId);
@@ -99,7 +109,7 @@ export class NotificationService {
       await this.enqueue({
         id: randomUUID(), registrationId: null, scopeKey: gamesEmailScope(teamId, weekId), userId: member.id, teamId, weekId,
         kind: "games-completed", email,
-        payload: buildGamesCompletedEmail({ email, name: member.name, teamName: team.name, language: member.language === "en" ? "en" : "ro" }),
+        payload: buildGamesCompletedEmail({ copy: await emailCopy(this.source, "games-completed", member.language, { name: member.name, teamName: team.name }), email, name: member.name, teamName: team.name, language: member.language === "en" ? "en" : "ro" }),
         eventDate: getWeekDateRange(getRealCurrentWeekIndex(now)).nextResetAt,
         sentAt: null, lockedUntil: null, cancelledAt: null, lastAttemptAt: null, lastError: null,
       });
@@ -109,7 +119,7 @@ export class NotificationService {
   // Recover notifications if a request ended after saving the account or final solve.
   async queuePendingAccountEmails(now = new Date()) {
     for (const user of await this.source.getUsersPendingWelcome()) await this.queueWelcome(user);
-    if (!eventInPuzzleWeek(now)) return;
+    if (!await eventInPuzzleWeek(this.source, now)) return;
     const weekId = getPuzzleWeekId(getRealCurrentWeekIndex(now));
     for (const team of await this.source.getAllTeams()) await this.queueGamesCompleted(team.id, weekId, now);
   }
@@ -122,14 +132,24 @@ export class NotificationService {
     // A concurrent event edit can make the request's saved registration snapshot stale.
     const eventDate = customEvent?.eventDate ?? registrationEventDate(registration);
     if (!eventDate) throw new Error(`Unknown edition for registration ${registration.id}`);
+    const venue = customEvent ? undefined : (await publishedSite(this.source)).venue;
     const recipients = await getRegistrationRecipients(registration, this.source);
     for (const recipient of recipients) {
       const delivery: Delivery = {
-        id: randomUUID(), registrationId: registration.id, scopeKey: customEvent ? `${registration.id}:revision:${customEvent.notificationRevision}` : registration.id, userId: null, teamId: null, weekId: null, kind, email: recipient.email,
-        payload: buildEventEmail(kind, { ...recipient, language: registration.language ?? "ro", teamName: registration.teamName, memberCount: registration.memberCount, eventDate, customEvent }),
+        id: randomUUID(), registrationId: registration.id, scopeKey: customEvent ? `${registration.id}:revision:${customEvent.notificationRevision}` : `${registration.id}:date:${eventDate.toISOString()}`, userId: null, teamId: null, weekId: null, kind, email: recipient.email,
+        payload: buildEventEmail(kind, { ...recipient, venue, copy: await emailCopy(this.source, kind, registration.language, { ...recipient, teamName: registration.teamName }), language: registration.language ?? "ro", teamName: registration.teamName, memberCount: registration.memberCount, eventDate, customEvent }),
         eventDate, sentAt: null, lockedUntil: null, cancelledAt: null, lastAttemptAt: null, lastError: null,
       };
       await this.enqueue(delivery);
+    }
+    // One organizer alert per signup, even across retries, members and event revisions.
+    if (kind === "waitlist") {
+      const payload = buildWaitlistAlert(registration.teamName, registration.memberCount, eventDate, customEvent?.name ?? registration.editionId);
+      await this.enqueue({
+        id: randomUUID(), registrationId: registration.id, scopeKey: registration.id,
+        userId: null, teamId: null, weekId: null, kind: "waitlist-admin", email: payload.to, payload,
+        eventDate, sentAt: null, lockedUntil: null, cancelledAt: null, lastAttemptAt: null, lastError: null,
+      });
     }
   }
 
@@ -141,10 +161,10 @@ export class NotificationService {
       const eventDate = registrationEventDate(registration)!;
       const currentScope = `${registration.id}:revision:${event.notificationRevision}`;
       if (this.database) {
-        await this.database.query("UPDATE app_email_deliveries SET cancelled_at = now(), locked_until = NULL, last_error = 'Event rescheduled' WHERE registration_id = $1 AND sent_at IS NULL AND cancelled_at IS NULL AND scope_key <> $2", [registration.id, currentScope]);
+        await this.database.query("UPDATE app_email_deliveries SET cancelled_at = now(), locked_until = NULL, last_error = 'Event rescheduled' WHERE registration_id = $1 AND sent_at IS NULL AND cancelled_at IS NULL AND scope_key <> $2 AND kind <> 'waitlist-admin'", [registration.id, currentScope]);
       } else {
         for (const delivery of Array.from(this.deliveries.values())) {
-          if (delivery.registrationId === registration.id && !delivery.sentAt && !delivery.cancelledAt && delivery.scopeKey !== currentScope) {
+          if (delivery.registrationId === registration.id && !delivery.sentAt && !delivery.cancelledAt && delivery.scopeKey !== currentScope && delivery.kind !== "waitlist-admin") {
             delivery.cancelledAt = new Date(); delivery.lockedUntil = null; delivery.lastError = "Event rescheduled";
           }
         }
@@ -187,9 +207,9 @@ export class NotificationService {
         else { item.cancelledAt = now; item.lockedUntil = null; item.lastError = "Recipient or notification status changed"; }
         continue;
       }
-      if (registration && customEvent) {
+      if (registration && customEvent && item.kind !== "waitlist-admin") {
         const recipient = (await getRegistrationRecipients(registration, this.source)).find(value => value.email === item.email)!;
-        item.payload = buildEventEmail(item.kind as EmailKind, { ...recipient, teamName: registration.teamName, memberCount: registration.memberCount, language: registration.language, eventDate: customEvent.eventDate, customEvent });
+        item.payload = buildEventEmail(item.kind as EmailKind, { ...recipient, copy: await emailCopy(this.source, item.kind, registration.language, { ...recipient, teamName: registration.teamName }), teamName: registration.teamName, memberCount: registration.memberCount, language: registration.language, eventDate: customEvent.eventDate, customEvent });
         if (this.database) await this.database.query("UPDATE app_email_deliveries SET payload = $2 WHERE id = $1", [item.id, item.payload]);
       }
       if (Date.now() + 16000 >= deadline) {
@@ -216,12 +236,14 @@ export class NotificationService {
   private async deliveryIsRelevant(item: Delivery, now: Date): Promise<boolean> {
     if (item.registrationId) {
       const registration = await this.source.getRegistration(item.registrationId);
-      if (!registration || ((item.kind === "waitlist") !== (registration.status === "WAITLISTED"))) return false;
+      if (!registration || ((item.kind === "waitlist" || item.kind === "waitlist-admin") !== (registration.status === "WAITLISTED"))) return false;
       const eventId = customEventIdFromRegistrationKey(registration.editionId);
       if (eventId) {
         const event = await this.source.getCustomEvent(eventId);
-        if (!event || event.eventDate <= now || event.eventDate.getTime() !== new Date(item.eventDate).getTime() || item.scopeKey !== `${registration.id}:revision:${event.notificationRevision}`) return false;
+        if (!event || event.eventDate <= now || event.eventDate.getTime() !== new Date(item.eventDate).getTime() || (item.kind !== "waitlist-admin" && item.scopeKey !== `${registration.id}:revision:${event.notificationRevision}`)) return false;
       }
+      if (!eventId && registrationEventDate(registration)?.getTime() !== new Date(item.eventDate).getTime()) return false;
+      if (item.kind === "waitlist-admin") return item.email === CONTACT_EMAIL;
       // A retry must not contact a removed member or the previous account/contact address.
       return (await getRegistrationRecipients(registration, this.source)).some(recipient => recipient.email === item.email);
     }
@@ -229,7 +251,7 @@ export class NotificationService {
     if (!user || user.email.trim().toLowerCase() !== item.email) return false;
     if (item.kind === "welcome") return true;
     if (!item.teamId || user.teamId !== item.teamId || item.weekId !== getPuzzleWeekId(getRealCurrentWeekIndex(now))) return false;
-    if (!eventInPuzzleWeek(now) || !await this.source.getTeam(item.teamId)) return false;
+    if (!await eventInPuzzleWeek(this.source, now) || !await this.source.getTeam(item.teamId)) return false;
     const progress = await this.source.getPuzzleProgress(item.teamId, item.weekId);
     return GAME_TYPES.every(type => progress.some(game => game.gameType === type && game.isSolved));
   }
@@ -246,7 +268,7 @@ export class NotificationService {
     const registration = await this.source.getRegistration(registrationId);
     const eventId = registration ? customEventIdFromRegistrationKey(registration.editionId) : null;
     const event = eventId ? await this.source.getCustomEvent(eventId) : undefined;
-    const scope = event ? `${registrationId}:revision:${event.notificationRevision}` : undefined;
+    const scope = event ? `${registrationId}:revision:${event.notificationRevision}` : registration && `${registrationId}:date:${registrationEventDate(registration)?.toISOString()}`;
     if (this.database) {
       const result = await this.database.query("SELECT count(*)::int AS total, count(*) FILTER (WHERE sent_at IS NULL AND cancelled_at IS NULL)::int AS pending FROM app_email_deliveries WHERE registration_id = $1 AND kind = 'reminder' AND ($2::text IS NULL OR scope_key = $2)", [registrationId, scope ?? null]);
       return result.rows[0].total > 0 && result.rows[0].pending === 0;

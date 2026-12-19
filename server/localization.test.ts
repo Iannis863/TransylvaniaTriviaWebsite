@@ -6,7 +6,7 @@ import { NotificationService } from "./notifications.js";
 import { buildEventEmail, buildPasswordResetEmail, type EmailPayload } from "./email.js";
 import { insertRegistrationSchema } from "../shared/schema.js";
 import { getWeeklyGameData } from "../client/src/lib/weeklyGames.js";
-import { setLanguage, getLanguage, t, translateFeedback } from "../client/src/lib/i18n.js";
+import { setLanguage, getLanguage, t } from "../client/src/lib/i18n.js";
 
 const eventDate = new Date("2026-10-06T17:00:00Z");
 const details = { email: "ana@example.com", name: "Ana", teamName: "Our Team", memberCount: 4, eventDate, isCaptain: true };
@@ -45,8 +45,9 @@ for (const language of ["ro", "en"] as const) test(`${language}: captain and mem
   await service.queue(confirmed, "confirmation"); await service.deliver(confirmed.id);
   context.mock.timers.setTime(new Date("2026-10-06T10:00:00Z").getTime());
   await service.queue((await source.getRegistration(confirmed.id))!, "reminder"); await service.deliver(confirmed.id);
-  assert.equal(sent.length, 6);
-  for (const email of sent) {
+  const players = sent.filter(email => email.to !== "contact@transilvaniatrivia.ro");
+  assert.equal(players.length, 6);
+  for (const email of players) {
     assert.match(email.html, new RegExp(`lang="${language}"`));
     assert.ok(email.text.startsWith(`${language === "ro" ? "Bună" : "Hello"} ${email.to === captain.email ? "Ana" : "Mihai"}`));
   }
@@ -68,7 +69,7 @@ test("both languages have 40 distinct games, valid Wordle answers and 16 unique 
   }
 });
 
-test("locale defaults to Romanian and translates dynamic feedback without changing the submitted theme", () => {
+test("locale defaults to Romanian and translates authored copy while preserving user content", () => {
   assert.equal(getLanguage(), "ro");
   const original = globalThis.document;
   Object.assign(globalThis, { document: { documentElement: { lang: "ro" }, title: "" } });
@@ -76,14 +77,6 @@ test("locale defaults to Romanian and translates dynamic feedback without changi
     setLanguage("en");
     assert.equal(t("Bine ai revenit, {0}!", ["Ana"]), "Welcome back, Ana!");
     assert.equal(t("A team name outside the catalog"), "A team name outside the catalog");
-    assert.equal(translateFeedback('Nu a fost găsit niciun articol sau categorie Wikipedia pentru „Tema Mea". Fără o sursă de conținut verificabilă, tema nu poate susține o rundă de trivia.'), 'No Wikipedia article or category was found for “Tema Mea”. Without verifiable source material, the theme cannot support a trivia round.');
-    for (const theme of ["Jocuri", "Cultură Generală", "profunzimea conținutului"]) {
-      assert.equal(
-        translateFeedback(`„${theme}" este recunoscut ca un domeniu academic/cultural larg — excelent pentru trivia, cu o bază vastă de material verificabil. Punctul forte principal: profunzimea conținutului (95/100).`),
-        `“${theme}” is a broad academic or cultural field, excellent for trivia with plenty of verifiable material. Main strength: content depth (95/100).`,
-      );
-    }
-    assert.equal(translateFeedback('Tema are un potențial excelent de quizzabilitate. Punctul forte principal: profunzimea conținutului (95/100).'), 'The theme has excellent trivia potential. Main strength: content depth (95/100).');
     setLanguage("ro");
     assert.equal(t("Echipa Mea"), "Echipa Mea");
   } finally { Object.assign(globalThis, { document: original }); }

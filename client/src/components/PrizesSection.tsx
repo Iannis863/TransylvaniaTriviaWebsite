@@ -1,16 +1,20 @@
-import { t } from "@/lib/i18n";
+import { defaultWebsite, renderCopy, type Website } from "@shared/website";
+import { t, locale, useLanguage } from "@/lib/i18n";
 import { CUSTOM_EVENT_DEFAULT_PRIZES, type CustomEventPrizes } from "@shared/custom-events";
 import { Badge } from "@/components/ui/badge";
 import { Trophy, MapPin, Crown } from "lucide-react";
 
-export default function PrizesSection({ customEvent }: { customEvent?: { prizes: CustomEventPrizes } } = {}) {
+export default function PrizesSection({ customEvent, editionLabel, eventDate, website = defaultWebsite }: { website?: Website; eventDate?: Date; editionLabel?: string; customEvent?: { prizes: CustomEventPrizes } } = {}) {
+  const language = useLanguage();
+  const { venue } = website;
+  const arrival = eventDate && new Date(+eventDate - 15 * 60000).toLocaleTimeString(locale(), { timeZone: "Europe/Bucharest", hour: "2-digit", minute: "2-digit", hour12: false });
   const eventPrizes = customEvent?.prizes ?? CUSTOM_EVENT_DEFAULT_PRIZES;
   const prizes = [
     {
       place: t("LOCUL I"),
-      title: customEvent ? eventPrizes.first.title : t("Sticlă de Vin"),
-      desc: customEvent ? eventPrizes.first.description : t("Sărbătoriți victoria cu vinul preferat: alb, roșu sau rosé."),
-      image: "/prize_wine.webp",
+      title: customEvent ? eventPrizes.first.title : renderCopy(website.prizes[0].title, venue, language),
+      desc: customEvent ? eventPrizes.first.description : renderCopy(website.prizes[0].description, venue, language),
+      image: (customEvent ? defaultWebsite : website).prizes[0].image,
       width: 103,
       height: 480,
       badgeColor: "bg-amber-400 text-purple-950",
@@ -20,9 +24,9 @@ export default function PrizesSection({ customEvent }: { customEvent?: { prizes:
     },
     {
       place: t("LOCUL II"),
-      title: customEvent ? eventPrizes.second.title : t("Găleată de Bere"),
-      desc: customEvent ? eventPrizes.second.description : t("O găleată cu beri reci pentru toți membrii echipei de pe locul secund."),
-      image: "/prize_beer.webp",
+      title: customEvent ? eventPrizes.second.title : renderCopy(website.prizes[1].title, venue, language),
+      desc: customEvent ? eventPrizes.second.description : renderCopy(website.prizes[1].description, venue, language),
+      image: (customEvent ? defaultWebsite : website).prizes[1].image,
       width: 382,
       height: 480,
       badgeColor: "bg-gray-300 text-purple-950",
@@ -32,9 +36,9 @@ export default function PrizesSection({ customEvent }: { customEvent?: { prizes:
     },
     {
       place: t("LOCUL III"),
-      title: customEvent ? eventPrizes.third.title : t("Rând de shoturi"),
-      desc: customEvent ? eventPrizes.third.description : t("Un rând de shoturi la barul Insomnia pentru a sărbători bronzul."),
-      image: "/prize_shots.webp",
+      title: customEvent ? eventPrizes.third.title : renderCopy(website.prizes[2].title, venue, language),
+      desc: customEvent ? eventPrizes.third.description : renderCopy(website.prizes[2].description, venue, language),
+      image: (customEvent ? defaultWebsite : website).prizes[2].image,
       width: 320,
       height: 480,
       badgeColor: "bg-[#CD7F32] text-white",
@@ -55,8 +59,8 @@ export default function PrizesSection({ customEvent }: { customEvent?: { prizes:
              {t("Glorie & Recompense")} </div>
           <h2 className="text-3xl sm:text-5xl font-heading tracking-widest text-gold-gradient py-1">
              {customEvent ? t("PREMIILE EVENIMENTULUI") : t("PREMIILE SĂPTĂMÂNALE")} </h2>
-          <p className="text-purple-200/80 text-sm sm:text-base max-w-xl mx-auto mt-2 font-light">
-             {customEvent ? t("Primele 3 echipe sunt premiate la acest eveniment.") : t("La fiecare ediție de marți, primele 3 echipe sunt premiate la Insomnia Cafe & Bistro!")} </p>
+          <p className="text-purple-200/80 break-words text-sm sm:text-base max-w-xl mx-auto mt-2 font-light">
+             {customEvent ? t("Primele 3 echipe sunt premiate la acest eveniment.") : t("La fiecare ediție, primele 3 echipe sunt premiate la {0}!", [venue.name])} </p>
         </div>
 
         {/* Prizes Cards (Double-Bezel Architecture) */}
@@ -125,22 +129,22 @@ export default function PrizesSection({ customEvent }: { customEvent?: { prizes:
         <div className="p-2 sm:p-2.5 rounded-[2.5rem] bg-gradient-to-b from-purple-900/20 to-purple-950/10 ring-1 ring-purple-500/30 shadow-2xl">
           <div className="p-8 sm:p-12 rounded-[calc(2.5rem-0.5rem)] bg-[#0e041d] shadow-[inset_0_1px_1px_rgba(255,255,255,0.1)] flex flex-col md:flex-row items-center justify-between gap-8 text-center md:text-left">
 
-            <div className="space-y-3">
+            <div className="min-w-0 max-w-full break-words space-y-3">
               <div className="inline-flex items-center justify-center md:justify-start gap-2 text-amber-400 text-xs font-bold uppercase tracking-wider w-full">
                 <MapPin className="w-4 h-4" />
                  {t("Locația Oficială a Quizului")} </div>
               <h3 className="text-2xl sm:text-3xl font-heading text-white tracking-wide">
-                INSOMNIA CAFE & BISTRO
+                {venue.name.toUpperCase()}
               </h3>
               <p className="text-xs sm:text-sm text-purple-300/80 max-w-lg leading-relaxed font-light mx-auto md:mx-0">
-                 {t("Str. Universității nr. 2 (la etaj).")} </p>
+                 {venue.address} </p>
             </div>
 
-            <div className="flex flex-col items-center md:items-end gap-2 flex-shrink-0">
+            <div className="flex flex-col items-center md:items-end gap-2 min-w-0 max-w-full md:max-w-[50%]">
               <div className="p-4 rounded-2xl bg-purple-950/60 border border-purple-800/50 text-center md:text-right w-full">
                 <div className="text-[10px] text-purple-300 font-bold uppercase tracking-wider">{t("Ora Începerii")}</div>
-                <div className="font-heading text-2xl text-amber-300">{t("Marți la 20:00")}</div>
-                <div className="text-[11px] text-purple-400 mt-0.5">{t("Sosirea echipelor: 19:45")}</div>
+                <div className="font-heading text-2xl text-amber-300">{editionLabel}</div>
+                <div className="text-[11px] text-purple-400 mt-0.5">{arrival && t("Sosirea echipelor la {0}", [arrival])}</div>
               </div>
             </div>
 

@@ -18,10 +18,10 @@ export default function TeamRegistrationStatus({ editionId }: { editionId?: stri
     },
     refetchInterval: 15000,
     refetchOnWindowFocus: true,
-    staleTime: 0,
+    staleTime: 5000,
   });
   useEffect(() => {
-    const refresh = () => { void queryClient.invalidateQueries({ queryKey: ["team-registrations"] }); };
+    const refresh = () => { void queryClient.invalidateQueries({ queryKey: ["team-registrations"] }, { cancelRefetch: false }); };
     window.addEventListener("registration-updated", refresh);
     return () => window.removeEventListener("registration-updated", refresh);
   }, [queryClient]);

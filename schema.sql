@@ -90,19 +90,6 @@ CREATE TABLE IF NOT EXISTS app_weekly_puzzle_progress (
     CONSTRAINT app_unique_team_edition_game UNIQUE (team_id, edition_id, game_type)
 );
 
--- 7. Theme Suggestions Table
-CREATE TABLE IF NOT EXISTS app_theme_suggestions (
-    id VARCHAR PRIMARY KEY DEFAULT uuid_generate_v4()::text,
-    team_id VARCHAR REFERENCES app_teams(id) ON DELETE SET NULL,
-    edition_id VARCHAR,
-    theme_name TEXT NOT NULL,
-    description TEXT,
-    popularity_score INTEGER NOT NULL DEFAULT 0,
-    status VARCHAR NOT NULL DEFAULT 'PENDING',
-    proposed_by TEXT NOT NULL,
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL
-);
-
 -- Indexes for performance
 CREATE INDEX IF NOT EXISTS idx_app_users_email ON app_users(email);
 CREATE INDEX IF NOT EXISTS idx_app_teams_invite_code ON app_teams(invite_code);

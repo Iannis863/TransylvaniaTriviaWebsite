@@ -55,9 +55,8 @@ for (const width of [320, 768, 1024, 2560]) {
       await calendar.getByRole('button', { name: /^(Close|Închide)$/ }).click();
       await expect(calendar).toBeHidden();
 
-      await page.locator('#team').getByRole('button', {
-        name: romanian ? 'AUTENTIFICARE / ÎNREGISTRARE' : 'SIGN IN / REGISTER', exact: true,
-      }).click();
+      if (width < 1280) await page.getByRole('button', { name: romanian ? 'Deschide meniul' : 'Open menu' }).click();
+      await page.getByRole('button', { name: romanian ? 'AUTENTIFICARE' : 'SIGN IN', exact: true }).click();
       const auth = page.getByRole('dialog');
       await expect(auth).toBeVisible();
       await fitsHorizontally(auth);

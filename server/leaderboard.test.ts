@@ -31,6 +31,13 @@ async function view(source: MemStorage) {
   return publicLeaderboard(await source.getLeaderboardIdentities(), await source.getLeaderboardSeasons(), await source.getAllTeams(), new Date("2027-12-31T12:00:00Z"));
 }
 
+test("long seasons support edition numbers and workbooks beyond 100 columns", async () => {
+  const headers = Array.from({ length: 105 }, (_, index) => "Edition " + (index + 1));
+  const result = await parseLeaderboard(await workbook(["Team", ...headers, "Total"], [["Owls", ...headers.map(() => 1), 105]]));
+  assert.equal(result.editions.length, 105);
+  assert.equal(result.rows[0].scores[105], 100);
+});
+
 test("the supplied Excel workbook imports all seven teams and preserves quarter points", async () => {
   const data = await parseLeaderboard(await readFile(new URL("../tests/fixtures/leaderboard-example.xlsx", import.meta.url)));
   assert.deepEqual(data.editions, [1]);

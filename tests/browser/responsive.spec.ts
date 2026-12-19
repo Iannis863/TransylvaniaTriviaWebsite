@@ -4,6 +4,15 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/api/**', route => route.continue({ headers: { ...route.request().headers(), 'x-forwarded-for': '192.0.2.66' } }));
 });
 
+// Clue layout requires an event, including when this suite runs in a holiday week.
+async function useEventWeek(page: Page) {
+  await page.route("**/api/puzzles/content/**", async route => {
+    const url = new URL(route.request().url());
+    url.pathname = "/api/puzzles/content/4";
+    await route.fulfill({ response: await route.fetch({ url: url.href }) });
+  });
+}
+
 async function fitsDialog(dialog: Locator) {
   await expect.poll(() => dialog.evaluate(node => {
     const box = node.getBoundingClientRect();
@@ -16,6 +25,7 @@ async function noPageOverflow(page: Page) {
 }
 
 test('secret clue and confirmation dialogs remain reachable on narrow and landscape screens', async ({ page }) => {
+  await useEventWeek(page);
   await page.goto('/');
   for (const language of ['Română', 'English']) {
     await page.getByRole('button', { name: language, exact: true }).click();
@@ -62,6 +72,7 @@ test('footer text and logo stay inside the viewport at phone, tablet and desktop
 });
 
 test('an unlocked long clue wraps and its closing action remains reachable', async ({ page }) => {
+  await useEventWeek(page);
   const fixture = await page.request.post('/__test/team', { data: { name: 'Clue layout team', userName: 'Clue layout captain' } });
   expect(fixture.ok()).toBe(true);
   const secret = 'W'.repeat(2000);
@@ -88,24 +99,24 @@ test('an unlocked long clue wraps and its closing action remains reachable', asy
   }
 });
 
-test('long valid team and theme names fit account, shared progress and public team cards', async ({ page }) => {
+test('long valid team names fit account, shared progress and public team cards', async ({ page }) => {
   const name = `${'W'.repeat(80)}${Date.now()}`;
   const fixture = await page.request.post('/__test/team', { data: { name, userName: 'Layout Captain' } });
   expect(fixture.ok()).toBe(true);
   const team = await fixture.json();
   const booking = await page.request.post('/api/registrations', { data: { teamId: team.id, teamName: name, captainName: 'Layout Captain', email: `layout-${Date.now()}@example.test`, memberCount: 6 } });
   expect(booking.status()).toBe(201);
-  await page.route('**/api/auth/me/theme-suggestions', route => route.fulfill({ json: [{ id: 'layout-theme', themeName: 'M'.repeat(100), popularityScore: 5, status: 'PENDING', createdAt: null }] }));
 
   for (const width of [320, 768, 2560]) {
     await page.setViewportSize({ width, height: 844 });
     await page.goto('/cont');
     await expect(page.getByLabel('Nume', { exact: true })).toHaveValue('Layout Captain');
-    await expect(page.getByText('M'.repeat(100), { exact: true })).toBeVisible();
     await noPageOverflow(page);
 
-    await page.goto('/');
+    await page.goto('/echipa');
     await expect(page.locator('#team h2')).toHaveText(name);
+    await noPageOverflow(page);
+    await page.goto('/');
     await expect(page.locator('h4').filter({ hasText: name })).toHaveCount(1);
     await noPageOverflow(page);
     const card = page.locator('h4').filter({ hasText: name }).locator('../..');

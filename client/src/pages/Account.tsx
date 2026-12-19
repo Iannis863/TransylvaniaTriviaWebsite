@@ -1,8 +1,6 @@
-import { locale } from "@/lib/i18n";
 import { t } from "@/lib/i18n";
 import TeamRegistrationStatus from "@/components/TeamRegistrationStatus";
 import { useState, useEffect } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth-context";
 import { useToast } from "@/hooks/use-toast";
 import { useLocation } from "wouter";
@@ -31,20 +29,6 @@ export default function Account() {
   const [email, setEmail] = useState(user?.email || "");
   const [phoneNumber, setPhoneNumber] = useState(user?.phoneNumber || "");
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const queryClient = useQueryClient();
-  const themesKey = ["account-theme-suggestions", user?.id, user?.teamId];
-  const themesQuery = useQuery<Array<{ id: string; themeName: string; popularityScore: number; status: string; createdAt: string | null }>>({
-    queryKey: themesKey,
-    enabled: !!user?.teamId,
-    staleTime: 0,
-    queryFn: async ({ signal }) => {
-      const response = await fetch("/api/auth/me/theme-suggestions", { signal });
-      if (!response.ok) throw new Error(t("Eroare la obținerea sugestiilor"));
-      return response.json();
-    },
-  });
-  const themeSuggestions = user?.teamId ? themesQuery.data ?? [] : [];
-
   useEffect(() => {
     if (!isLoading && !user) setLocation("/");
   }, [isLoading, user, setLocation]);
@@ -224,89 +208,6 @@ export default function Account() {
               </div>
             ) : (
               <p className="text-gray-400 text-sm">{t("Nu ești în nicio echipă în acest moment.")}</p>
-            )}
-          </div>
-
-          <hr className="border-gray-800" />
-
-          <div className="space-y-4">
-            <h3 className="text-xl font-semibold">{t("Propuneri Teme (Echipă)")}</h3>
-            {user.teamId && themesQuery.isLoading ? <p role="status" className="text-gray-400 text-sm">{t("Se încarcă…")}</p> : user.teamId && themesQuery.isError ? <p role="alert" className="text-amber-200 text-sm">{t("Eroare la obținerea sugestiilor")} <button className="underline" onClick={() => void themesQuery.refetch()}>{t("Reîncearcă")}</button></p> : themeSuggestions.length > 0 ? (
-              <div className="space-y-3">
-                {[...themeSuggestions]
-                  .sort((a: any, b: any) => {
-                    if (a.status === "PENDING" && b.status !== "PENDING") return -1;
-                    if (a.status !== "PENDING" && b.status === "PENDING") return 1;
-                    const dA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
-                    const dB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
-                    return dA - dB;
-                  })
-                  .map((theme: any) => (
-                  <div key={theme.id} className="relative flex flex-col sm:flex-row sm:items-center justify-between p-4 bg-gray-950 rounded-lg border border-gray-800 gap-4">
-                    {theme.status !== "PENDING" && (
-                      <AlertDialog>
-                        <AlertDialogTrigger asChild>
-                          <button
-                            className="absolute top-2 right-2 text-gray-500 hover:text-red-400 transition-colors"
-                            disabled={isSubmitting}
-                            aria-label={t("Șterge din istoric")}
-                            title={t("Șterge din istoric")}
-                          >
-                            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
-                          </button>
-                        </AlertDialogTrigger>
-                        <AlertDialogContent className="bg-gray-900 border-gray-800 text-white">
-                          <AlertDialogHeader>
-                            <AlertDialogTitle>{t("Ești sigur?")}</AlertDialogTitle>
-                            <AlertDialogDescription className="text-gray-400">
-                               {t("Acest lucru va șterge tema \"")}{theme.themeName}{t("\" din istoricul propunerilor tale.")} </AlertDialogDescription>
-                          </AlertDialogHeader>
-                          <AlertDialogFooter>
-                            <AlertDialogCancel className="bg-gray-800 hover:bg-gray-700 text-white border-none">{t("Anulează")}</AlertDialogCancel>
-                            <AlertDialogAction
-                              onClick={async () => {
-                                if (isSubmitting) return;
-                                setIsSubmitting(true);
-                                try {
-                                  const response = await fetch(`/api/theme-suggestions/${theme.id}`, { method: "DELETE" });
-                                  const data = await response.json();
-                                  if (!response.ok) throw new Error(data.message || "Eroare la obținerea sugestiilor");
-                                  queryClient.setQueryData(themesKey, themeSuggestions.filter(item => item.id !== theme.id));
-                                } catch (error) {
-                                  toast({ title: t("Eroare"), description: error instanceof Error ? t(error.message) : t("Eroare de conexiune"), variant: "destructive" });
-                                } finally {
-                                  setIsSubmitting(false);
-                                }
-                              }}
-                              className="bg-red-500 hover:bg-red-600 text-white"
-                            >
-                               {t("Șterge")} </AlertDialogAction>
-                          </AlertDialogFooter>
-                        </AlertDialogContent>
-                      </AlertDialog>
-                    )}
-                    <div className="min-w-0 pr-6">
-                      <p className="break-words font-medium">{theme.themeName}</p>
-                      <p className="text-xs text-gray-400 mt-1">
-                         {t("Scor:")} <strong className="text-amber-400">{theme.popularityScore}</strong> {theme.createdAt ? `• ${new Date(theme.createdAt).toLocaleDateString(locale())}` : ""}
-                      </p>
-                    </div>
-                    <div className="shrink-0 mt-2 sm:mt-0">
-                      <span className={`text-[10px] uppercase font-bold px-2 py-1 rounded border ${
-                        theme.status === "APPROVED"
-                          ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/30"
-                          : theme.status === "REJECTED"
-                          ? "bg-red-500/20 text-red-300 border-red-500/30"
-                          : "bg-amber-500/20 text-amber-300 border-amber-500/30"
-                      }`}>
-                        {theme.status === "PENDING" ? t("ÎN AȘTEPTARE") : theme.status === "APPROVED" ? t("ACCEPTAT") : t("RESPINS")}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="text-gray-400 text-sm">{t("Echipa ta nu a propus nicio temă încă.")}</p>
             )}
           </div>
 

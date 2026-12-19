@@ -25,9 +25,11 @@ type RegistrationFormData = z.infer<typeof registrationSchema>;
 interface LiveRegistrationSectionProps {
   editionId: string;
   editionLabel: string;
+  expectedDate?: string;
   isFull: boolean;
-  onRegistrationSuccess: () => void;
+  onRegistrationSuccess?: () => void;
   registrationEndpoint?: string;
+  venue?: string;
   customEvent?: { venue: string; feeLabel: string };
 }
 
@@ -39,10 +41,12 @@ export default function LiveRegistrationSection(props: LiveRegistrationSectionPr
 function RegistrationSectionForm({
   editionId,
   editionLabel,
+  expectedDate,
   isFull,
   onRegistrationSuccess,
   registrationEndpoint = "/api/registrations",
   customEvent,
+  venue = customEvent?.venue ?? "",
 }: LiveRegistrationSectionProps) {
   const { user, team, teamMembers } = useAuth();
   const { toast } = useToast();
@@ -86,7 +90,7 @@ function RegistrationSectionForm({
     try {
       const payload = {
         language: getLanguage(),
-        editionId,
+        editionId, expectedDate,
         teamId: team.id,
         teamName: team.name,
         captainName: user.name,
@@ -103,13 +107,14 @@ function RegistrationSectionForm({
 
       const data = await res.json();
       if (!res.ok) {
+        if (res.status === 409) window.dispatchEvent(new Event("registration-updated"));
         toast({ title: t("Înregistrare eșuată"), description: t(data.message || "Nu s-a putut efectua înscrierea"), variant: "destructive" });
       } else {
         setIsSuccess(true);
         setIsWaitlisted(data.status === "WAITLISTED");
         window.dispatchEvent(new Event("registration-updated"));
-        toast({ title: data.status === "WAITLISTED" ? t("Echipa este pe lista de așteptare") : t("Echipa ta a fost acceptată!"), description: data.status === "WAITLISTED" ? t("Locul nu este încă rezervat. Vei primi confirmarea dacă quizmasterul vă acceptă.") : customEvent ? t("Ne vedem {0} la {1}!", [editionLabel, customEvent.venue]) : t("Ne vedem {0} la Insomnia Cafe & Bistro!", [editionLabel]) });
-        onRegistrationSuccess();
+        toast({ title: data.status === "WAITLISTED" ? t("Echipa este pe lista de așteptare") : t("Echipa ta a fost acceptată!"), description: data.status === "WAITLISTED" ? t("Locul nu este încă rezervat. Vei primi confirmarea dacă quizmasterul vă acceptă.") : t("Ne vedem {0} la {1}!", [editionLabel, venue]) });
+        onRegistrationSuccess?.();
       }
     } catch (err) {
       toast({ title: t("Eroare"), description: t("Nu s-a putut efectua înscrierea"), variant: "destructive" });
@@ -125,7 +130,7 @@ function RegistrationSectionForm({
       const payload = {
         language: getLanguage(),
         ...data,
-        editionId,
+        editionId, expectedDate,
         teamId: team?.id || undefined,
       };
 
@@ -137,13 +142,14 @@ function RegistrationSectionForm({
 
       const resData = await res.json();
       if (!res.ok) {
+        if (res.status === 409) window.dispatchEvent(new Event("registration-updated"));
         toast({ title: t("Înscriere eșuată"), description: t(resData.message || "Eroare la procesarea formularului"), variant: "destructive" });
       } else {
         setIsSuccess(true);
         setIsWaitlisted(resData.status === "WAITLISTED");
         window.dispatchEvent(new Event("registration-updated"));
         toast({ title: resData.status === "WAITLISTED" ? t("Pe lista de așteptare") : t("Înscriere acceptată!"), description: resData.status === "WAITLISTED" ? t("Locul nu este încă rezervat. Te anunțăm pe email dacă echipa este acceptată.") : resData.emailStatus === "sent" ? t("Confirmarea a fost trimisă pe email.") : t("Locul este rezervat. Confirmarea pe email este în curs de trimitere.") });
-        onRegistrationSuccess();
+        onRegistrationSuccess?.();
       }
     } catch (err) {
       toast({ title: t("Eroare"), description: t("Eroare la procesarea formularului"), variant: "destructive" });
@@ -178,7 +184,7 @@ function RegistrationSectionForm({
                 {isWaitlisted ? t("SUNTEȚI PE LISTA DE AȘTEPTARE") : t("LOCUL VOSTRU ESTE CONFIRMAT!")}
               </h3>
               <p className="break-words text-emerald-100/90 max-w-md mx-auto text-sm sm:text-base mb-6 font-light">
-                {isWaitlisted ? t("Înscrierea a fost primită, dar nu aveți încă un loc rezervat. Dacă quizmasterul vă acceptă, primiți un email de confirmare. Așteptați confirmarea înainte de a veni la eveniment.") : customEvent ? t("Locul echipei este rezervat la {0} pentru {1}. Vă așteptăm cu drag!", [customEvent.venue, editionLabel]) : <>{t("Masa este rezervată la Insomnia Cafe & Bistro pentru")} <strong>{editionLabel}</strong>{t(". Vă așteptăm cu drag!")}</>}
+                {isWaitlisted ? t("Înscrierea a fost primită, dar nu aveți încă un loc rezervat. Dacă quizmasterul vă acceptă, primiți un email de confirmare. Așteptați confirmarea înainte de a veni la eveniment.") : customEvent ? t("Locul echipei este rezervat la {0} pentru {1}. Vă așteptăm cu drag!", [customEvent.venue, editionLabel]) : <>{t("Masa este rezervată la {0} pentru", [venue])} <strong>{editionLabel}</strong>{t(". Vă așteptăm cu drag!")}</>}
               </p>
               {!team && <Button
                 onClick={() => { setIsSuccess(false); form.reset({ teamName: "", captainName: "", email: "", phoneNumber: "", memberCount: 4 }); }}
@@ -239,11 +245,11 @@ function RegistrationSectionForm({
                   <div className="w-10 h-10 rounded-xl bg-amber-400/20 border border-amber-400/40 flex items-center justify-center text-amber-300">
                     <Users className="w-5 h-5" />
                   </div>
-                  <div>
+                  <div className="min-w-0 break-words">
                     <h3 className="font-heading text-xl text-white tracking-wider">
                        {t("Formular oficial de înscriere a echipei")} </h3>
                     <p className="text-xs text-purple-300/70">
-                       {customEvent ? t("Completează datele echipei pentru înscrierea la eveniment.") : t("Completează datele echipei pentru rezervarea mesei la Insomnia Cafe & Bistro")} </p>
+                       {customEvent ? t("Completează datele echipei pentru înscrierea la eveniment.") : t("Completează datele echipei pentru rezervarea mesei la {0}", [venue])} </p>
                   </div>
                 </div>
 

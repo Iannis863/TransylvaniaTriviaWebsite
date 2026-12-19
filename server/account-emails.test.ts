@@ -32,7 +32,7 @@ test("welcome and completion emails localize copy, escape names, link to the rig
     assert.match(welcome.text, /13:00/);
     assert.match(welcome.text, /ana@example.com/);
     assert.match(welcome.text, language === "ro" ? /codul de invitație/ : /invitation code/);
-    assert.match(welcome.html, /href="https:\/\/transilvaniatrivia.ro\/#team"/);
+    assert.match(welcome.html, /href="https:\/\/transilvaniatrivia.ro\/echipa"/);
     assert.match(completion.html, /href="https:\/\/transilvaniatrivia.ro\/#games"/);
     for (const email of [welcome, completion]) {
       assert.match(email.html, new RegExp(`lang="${language}"`));

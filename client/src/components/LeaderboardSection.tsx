@@ -16,7 +16,7 @@ export default function LeaderboardSection() {
   const selectedSeason = season ? seasonId : "all";
   const selectedEdition = season?.editions.some(item => String(item.number) === edition) ? edition : "all";
   const format = (units: number) => (units / 100).toLocaleString(locale(), { maximumFractionDigits: 2 });
-  const label = (item: PublicLeaderboard["seasons"][number]) => t("Sezonul {0} · {1}–{2}", [item.number, item.startYear, item.startYear + 1]);
+  const label = (item: PublicLeaderboard["seasons"][number]) => item.name || t("Sezonul {0} · {1}–{2}", [item.number, item.startYear, item.startYear + 1]);
   const columns = season
     ? season.editions.filter(item => selectedEdition === "all" || String(item.number) === selectedEdition).map(item => ({ id: leaderboardScoreKey(season.id, item.number), label: t("Ediția {0}", [item.number]), keys: [leaderboardScoreKey(season.id, item.number)] }))
     : (data?.seasons ?? []).slice().reverse().map(item => ({ id: item.id, label: label(item), keys: item.editions.map(edition => leaderboardScoreKey(item.id, edition.number)) }));

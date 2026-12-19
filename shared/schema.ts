@@ -219,29 +219,6 @@ export type InsertPuzzleProgress = z.infer<typeof insertPuzzleProgressSchema>;
 export type WeeklyPuzzleProgress = typeof weeklyPuzzleProgress.$inferSelect;
 
 // ==========================================
-// 7. THEME SUGGESTIONS
-// ==========================================
-export const themeSuggestions = pgTable("app_theme_suggestions", {
-  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  teamId: varchar("team_id"),
-  editionId: varchar("edition_id"),
-  themeName: text("theme_name").notNull(),
-  description: text("description"),
-  popularityScore: integer("popularity_score").default(0).notNull(),
-  status: text("status").default("PENDING").notNull(), // 'PENDING' | 'APPROVED' | 'REJECTED'
-  proposedBy: text("proposed_by").notNull(),
-  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-});
-
-export const insertThemeSuggestionSchema = createInsertSchema(themeSuggestions).omit({
-  id: true,
-  createdAt: true,
-});
-
-export type InsertThemeSuggestion = z.infer<typeof insertThemeSuggestionSchema>;
-export type ThemeSuggestion = typeof themeSuggestions.$inferSelect;
-
-// ==========================================
 // 8. PASSWORD RESET CODES
 // ==========================================
 export const passwordResetCodes = pgTable("app_password_reset_codes", {

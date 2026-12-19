@@ -41,7 +41,8 @@ for (const state of ['guest', 'member', 'team'] as const) {
       inviteCode = (await fixture.json()).inviteCode ?? '';
     }
     await page.goto('/');
-    await expect(page.locator('#team')).toBeAttached();
+    await expect(page.locator('#team')).toHaveCount(0);
+    await expect(page.locator('#registration')).toBeAttached();
     await page.evaluate(() => document.fonts.ready);
     for (const language of ['Română', 'English']) {
       await page.getByRole('button', { name: language, exact: true }).click();
@@ -90,6 +91,7 @@ for (const state of ['guest', 'member', 'team'] as const) {
       await expect(page.getByRole('dialog')).toBeVisible();
     } else {
       await page.locator('header').getByRole('button', { name: 'My account', exact: true }).click();
+      await page.getByRole('menuitem', { name: 'My account', exact: true }).click();
       await expect(page).toHaveURL(/\/cont$/);
       await page.goto('/');
       await page.locator('header').getByRole('button', { name: 'Deconectare', exact: true }).click();
@@ -106,7 +108,7 @@ test('navigation highlight tracks every section, resizes, translates, and keeps 
   await page.goto('/');
   await page.evaluate(() => document.fonts.ready);
   const nav = page.locator('header nav');
-  for (const section of ['hero', 'registration', 'games', 'leaderboard', 'rulebook', 'team', 'prizes']) {
+  for (const section of ['hero', 'registration', 'games', 'leaderboard', 'prizes', 'rulebook']) {
     await nav.locator(`[data-section="${section}"]`).click();
     await alignedPill(page, section);
     await containedHeader(page);

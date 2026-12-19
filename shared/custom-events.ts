@@ -21,7 +21,7 @@ export const CUSTOM_EVENT_LOGO_TARGET_SIZE = 1024;
 const customEventPrizeSchema = z.object({ title: z.string().trim().min(1).max(120), description: z.string().trim().max(600) });
 export const customEventPrizesSchema = z.object({ first: customEventPrizeSchema, second: customEventPrizeSchema, third: customEventPrizeSchema });
 export type CustomEventPrizes = z.infer<typeof customEventPrizesSchema>;
-export const RESERVED_EVENT_SLUGS = new Set(["admin", "cont", "api", "assets", "games", "leaderboard", "calendar", "registration", "team", "prizes", "rulebook", "favicon", "robots", "sitemap", "src", "data", "public", "index"]);
+export const RESERVED_EVENT_SLUGS = new Set(["admin", "cont", "api", "assets", "games", "leaderboard", "calendar", "registration", "team", "echipa", "prizes", "rulebook", "favicon", "robots", "sitemap", "src", "data", "public", "index"]);
 export const customEventInputSchema = z.object({
   name: z.string().trim().min(2).max(120),
   slug: z.string().trim().toLowerCase().min(2).max(60).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).refine(value => !RESERVED_EVENT_SLUGS.has(value)),

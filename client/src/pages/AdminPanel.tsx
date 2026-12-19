@@ -1,3 +1,9 @@
+import AdminWebsite from "@/components/AdminWebsite";
+import AdminCapacity from "@/components/AdminCapacity";
+import type { CapacityRules, CapacitySetting } from "@shared/booking";
+import AdminGames from "@/components/AdminGames";
+import { bucharestDateTimeInput } from "@shared/custom-events";
+import { bucharestParts } from "@shared/event-time";
 import AdminLeaderboard from "@/components/AdminLeaderboard";
 import AdminCustomEvents from "@/components/AdminCustomEvents";
 import { locale } from "@/lib/i18n";
@@ -5,8 +11,8 @@ import { t } from "@/lib/i18n";
 import AdminEmails from "@/components/AdminEmails";
 import { useState, useEffect, useCallback, useRef } from "react";
 import {
-  Gamepad2, Shield, LogOut, ChevronDown, ChevronUp, Edit2, Trash2,
-  Save, X, Users, User, Calendar, RefreshCw, CheckCircle, AlertCircle, Crown
+  Globe, Gamepad2, Shield, LogOut, ChevronDown, ChevronUp, Edit2, Trash2,
+  Save, X, Users, Calendar, RefreshCw, CheckCircle, AlertCircle, Crown
 } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import {
@@ -44,6 +50,7 @@ interface Edition {
   eventDate: string;
   secretClueEn: string;
   maxTeams: number;
+  capacity: CapacitySetting;
   registeredCount: number;
   registrations: Registration[];
 }
@@ -54,6 +61,8 @@ interface TeamMember {
   email: string;
   role: string;
   avatar: string;
+  teamId: string | null;
+  phoneNumber?: string | null;
 }
 
 interface Team {
@@ -62,7 +71,6 @@ interface Team {
   tagline: string | null;
   score: number;
   inviteCode: string;
-  members: TeamMember[];
 }
 
 // ─── Toast ────────────────────────────────────────────────────────────────────
@@ -77,25 +85,13 @@ function Toast({ msg, ok }: { msg: string; ok: boolean }) {
 }
 
 // ─── Main Component ───────────────────────────────────────────────────────────
-interface ThemeSuggestion {
-  id: string;
-  themeName: string;
-  description: string;
-  popularityScore: number;
-  status: string;
-  proposedBy: string;
-  teamId: string | null;
-  editionId: string | null;
-  createdAt: string;
-}
-
 export default function AdminPanel() {
   const [password, setPassword] = useState("");
   const [inputPw, setInputPw] = useState("");
   const [authError, setAuthError] = useState("");
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [isAuthed, setIsAuthed] = useState(false);
-  const [activeTab, setActiveTab] = useState<"editions" | "teams" | "themes" | "users" | "simulator" | "emails" | "leaderboard" | "custom-events">("editions");
+  const [activeTab, setActiveTab] = useState<"editions" | "teams" | "website" | "simulator" | "emails">("editions");
 
   // Simulator state
   const [previewWeek, setPreviewWeek] = useState(
@@ -103,9 +99,13 @@ export default function AdminPanel() {
   );
 
   // Editions state
+  const [seasons, setSeasons] = useState<{number: number; name: string; startYear: number; capacityRules?: CapacityRules}[]>([]);
+  const [selected, setSelected] = useState(1);
+  const season = seasons.find(item => item.number === selected);
+  const [view, setView] = useState<"regular" | "special" | "scores">("regular");
+  const [savingCalendar, setSavingCalendar] = useState(false);
   const [editions, setEditions] = useState<Edition[]>([]);
   const [expandedEdition, setExpandedEdition] = useState<string | null>(null);
-  const [editingCapacity, setEditingCapacity] = useState<Record<string, string>>({});
   const [editingClue, setEditingClue] = useState<Record<string, string>>({});
   const [approvingId, setApprovingId] = useState<string | null>(null);
   const [savingClueId, setSavingClueId] = useState<string | null>(null);
@@ -117,9 +117,7 @@ export default function AdminPanel() {
   const [editingTeam, setEditingTeam] = useState<Team | null>(null);
   const [teamDraft, setTeamDraft] = useState<Partial<Team>>({});
 
-  // Themes state
-  const [themeSuggestions, setThemeSuggestions] = useState<ThemeSuggestion[]>([]);
-  const [savingThemeId, setSavingThemeId] = useState<string | null>(null);
+
   const [savingEdit, setSavingEdit] = useState(false);
 
   // Loading & toast
@@ -150,11 +148,10 @@ export default function AdminPanel() {
       headers: { "Content-Type": "application/json", "X-Admin-Password": password },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({ message: t("Eroare necunoscută") }));
-      throw new Error(err.message || t("Eroare server"));
-    }
-    return res.json();
+    const data = await res.json().catch(() => null);
+    if (!data) throw new Error(t("Serverul nu a răspuns în formatul așteptat. Repornește serverul local și reîncarcă pagina."));
+    if (!res.ok) throw new Error(t(data.message || "Eroare server"));
+    return data;
   }, [password]);
 
   // ─── Login ───────────────────────────────────────────────────────────────────
@@ -189,8 +186,8 @@ export default function AdminPanel() {
     const request = ++latestLoad.current;
     setLoading(true);
     try {
-      const data = await api("GET", "/api/admin/editions");
-      if (request === latestLoad.current) setEditions(data);
+      const [data, list] = await Promise.all([api("GET", "/api/admin/editions"), api("GET", "/api/admin/seasons")]);
+      if (request === latestLoad.current) { setEditions(data.map((ed: Edition) => ({ ...ed, capacity: ed.capacity ?? { mode: "season" } }))); setSeasons(list); }
     } catch (e: any) { if (request === latestLoad.current) showToast(e.message, false); }
     finally { if (request === latestLoad.current) setLoading(false); }
   }, [api, showToast]);
@@ -199,51 +196,40 @@ export default function AdminPanel() {
     const request = ++latestLoad.current;
     setLoading(true);
     try {
-      const data = await api("GET", "/api/admin/teams");
-      if (request === latestLoad.current) setTeams(data);
+      const { teams: data, users: people } = await api("GET", "/api/admin/teams?directory=1");
+      if (request === latestLoad.current) { setTeams(data); setUsers(people); }
     } catch (e: any) { if (request === latestLoad.current) showToast(e.message, false); }
     finally { if (request === latestLoad.current) setLoading(false); }
   }, [api, showToast]);
 
-  const loadThemes = useCallback(async () => {
-    const request = ++latestLoad.current;
-    setLoading(true);
+  const [users, setUsers] = useState<TeamMember[]>([]);
+  const saveCalendar = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const values = Object.fromEntries(new FormData(form));
+    setSavingCalendar(true);
     try {
-      const data = await api("GET", "/api/admin/theme-suggestions");
-      if (request === latestLoad.current) setThemeSuggestions(data);
-    } catch (e: any) { if (request === latestLoad.current) showToast(e.message, false); }
-    finally { if (request === latestLoad.current) setLoading(false); }
-  }, [api, showToast]);
-
-  const [users, setUsers] = useState<any[]>([]);
-  const loadUsers = useCallback(async () => {
-    const request = ++latestLoad.current;
-    setLoading(true);
-    try {
-      const data = await api("GET", "/api/admin/users");
-      if (request === latestLoad.current) setUsers(data);
-    } catch (e: any) { if (request === latestLoad.current) showToast(e.message, false); }
-    finally { if (request === latestLoad.current) setLoading(false); }
-  }, [api, showToast]);
-
+      const result = await api("POST", "/api/admin/seasons", { ...values, startYear: Number(values.startYear), season: selected });
+      setSelected(result.number);
+      if (result.id) setExpandedEdition(result.id);
+      if (values.action !== "date") form.reset();
+      await loadEditions();
+      showToast(t("Calendar salvat"));
+    } catch (error: any) { showToast(t(error.message), false); }
+    finally { setSavingCalendar(false); }
+  };
+  const field = "min-w-0 w-full rounded-lg border border-purple-700/60 bg-[#10051e] p-2 text-sm text-white [color-scheme:dark]";
+  const saveButton = "rounded-lg bg-amber-400 text-purple-950 font-semibold px-4 py-2 text-sm disabled:opacity-50";
   useEffect(() => {
     if (!isAuthed) return;
     if (activeTab === "editions") loadEditions();
     else if (activeTab === "teams") loadTeams();
-    else if (activeTab === "themes") loadThemes();
-    else if (activeTab === "users") loadUsers();
-  }, [isAuthed, activeTab, loadEditions, loadTeams, loadThemes, loadUsers]);
+  }, [isAuthed, activeTab, loadEditions, loadTeams]);
 
-  // ─── Edition capacity ────────────────────────────────────────────────────────
-  const saveCapacity = async (editionId: string) => {
-    const val = Number(editingCapacity[editionId] ?? "");
-    if (!Number.isInteger(val) || val < 10 || val > 1000) { showToast(t("Valoare invalidă"), false); return; }
-    try {
-      await api("PATCH", `/api/admin/editions/${editionId}/capacity`, { maxTeams: val });
-      setEditingCapacity(c => { const n = { ...c }; delete n[editionId]; return n; });
-      showToast(t("Capacitate actualizată"));
-      loadEditions();
-    } catch (e: any) { showToast(e.message, false); }
+  const saveCapacity = async (target: string, value: CapacityRules | CapacitySetting) => {
+    await api("PATCH", `/api/admin/${target}/capacity`, value);
+    await loadEditions();
+    showToast(t("Capacitate actualizată"));
   };
 
   const saveClue = async (editionId: string) => {
@@ -319,7 +305,7 @@ export default function AdminPanel() {
         try {
           await api("DELETE", `/api/admin/teams/${id}`);
           showToast(t("Echipă ștearsă"));
-          setTeams(ts => ts.filter(t => t.id !== id));
+          await loadTeams();
         } catch (e: any) { showToast(e.message, false); }
       }
     });
@@ -334,22 +320,31 @@ export default function AdminPanel() {
         try {
           await api("DELETE", `/api/admin/users/${id}`);
           showToast(t("Utilizator șters"));
-          setUsers(us => us.filter(u => u.id !== id));
+          await loadTeams();
         } catch (e: any) { showToast(e.message, false); }
       }
     });
   };
 
-  const updateThemeStatus = async (id: string, status: "APPROVED" | "REJECTED") => {
-    if (savingThemeId) return;
-    setSavingThemeId(id);
-    try {
-      await api("PATCH", `/api/admin/theme-suggestions/${id}/status`, { status });
-      await loadThemes();
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : t("Eroare server"), false);
-    } finally { setSavingThemeId(null); }
-  };
+  const userRows = (teamId: string | null) => users.filter(u => (u.teamId ?? null) === teamId).map(u => (
+                <div key={u.id} className="rounded-xl border border-purple-800/40 bg-[#120722]/80 px-5 py-4 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+                  <div>
+                    <h3 className="font-bold text-amber-100 flex items-center gap-2">
+                      {u.name}
+                      {u.role === "TEAM_LEADER" && <Crown className="w-3.5 h-3.5 text-amber-400" />}
+                    </h3>
+                    <div className="text-xs text-purple-300 mt-1 break-all">{u.email} {u.phoneNumber ? `• ${u.phoneNumber}` : ""}</div>
+                    <div className="break-all text-[10px] text-purple-400/60 mt-1 font-mono">ID: {u.id}  {t("• Echipa ID:")} {u.teamId || t("Niciuna")}</div>
+                  </div>
+                  <div className="flex gap-2 w-full md:w-auto">
+                    <button
+                      onClick={() => deleteUser(u.id)}
+                      className="w-full md:w-auto bg-red-500/10 hover:bg-red-500/20 text-red-400 text-xs px-4 py-2 rounded-lg transition-colors border border-red-500/20 flex items-center justify-center gap-1.5"
+                    >
+                      <X className="w-3.5 h-3.5" />  {t("Șterge")} </button>
+                  </div>
+                </div>
+  ));
 
   // ─── Login screen ─────────────────────────────────────────────────────────────
   if (!isAuthed) {
@@ -409,7 +404,7 @@ export default function AdminPanel() {
           <span className="text-purple-400/60 text-xs">· Transilvania Trivia</span>
         </div>
         <button
-          onClick={() => { ++latestLoad.current; setIsAuthed(false); setPassword(""); setEditions([]); setTeams([]); setThemeSuggestions([]); setUsers([]); setEditingReg(null); setEditingTeam(null); }}
+          onClick={() => { ++latestLoad.current; setIsAuthed(false); setPassword(""); setEditions([]); setTeams([]); setUsers([]); setEditingReg(null); setEditingTeam(null); }}
           className="flex items-center gap-1.5 text-purple-400 hover:text-red-400 text-xs transition-colors"
         >
           <LogOut className="w-3.5 h-3.5" />  {t("Ieșire")} </button>
@@ -417,7 +412,7 @@ export default function AdminPanel() {
 
       {/* Tabs */}
       <div className="border-b border-purple-800/30 px-6 flex gap-1 pt-4 overflow-x-auto whitespace-nowrap">
-        {(["editions", "custom-events", "teams", "leaderboard", "themes", "users", "emails", "simulator"] as const).map(tab => (
+        {(["editions", "teams", "website", "emails", "simulator"] as const).map(tab => (
           <button
             key={tab}
             onClick={() => setActiveTab(tab)}
@@ -428,17 +423,11 @@ export default function AdminPanel() {
             }`}
           >
             {tab === "editions" ? (
-              <span className="flex items-center gap-1.5"><Calendar className="w-3.5 h-3.5" />{t("Ediții")}</span>
-            ) : tab === "custom-events" ? (
-              <span className="flex items-center gap-1.5"><Calendar className="w-3.5 h-3.5" />{t("Evenimente speciale")}</span>
+              <span className="flex items-center gap-1.5"><Calendar className="w-3.5 h-3.5" />{t("Sezoane & Ediții")}</span>
             ) : tab === "teams" ? (
-              <span className="flex items-center gap-1.5"><Users className="w-3.5 h-3.5" />{t("Echipe")}</span>
-            ) : tab === "leaderboard" ? (
-              <span className="flex items-center gap-1.5"><Crown className="w-3.5 h-3.5" />{t("Clasament")}</span>
-            ) : tab === "themes" ? (
-              <span className="flex items-center gap-1.5"><Calendar className="w-3.5 h-3.5" />{t("Teme Propuse")}</span>
-            ) : tab === "users" ? (
-              <span className="flex items-center gap-1.5"><User className="w-3.5 h-3.5" />{t("Utilizatori")}</span>
+              <span className="flex items-center gap-1.5"><Users className="w-3.5 h-3.5" />{t("Echipe & Concurenți")}</span>
+            ) : tab === "website" ? (
+              <span className="flex items-center gap-1.5"><Globe className="w-3.5 h-3.5" />Website</span>
             ) : tab === "emails" ? (
               <span>{t("Emailuri")}</span>
             ) : (
@@ -446,8 +435,8 @@ export default function AdminPanel() {
             )}
           </button>
         ))}
-        {activeTab !== "emails" && activeTab !== "simulator" && activeTab !== "leaderboard" && activeTab !== "custom-events" && <button
-          onClick={() => activeTab === "editions" ? loadEditions() : activeTab === "teams" ? loadTeams() : activeTab === "themes" ? loadThemes() : activeTab === "users" ? loadUsers() : undefined}
+        {(activeTab === "editions" || activeTab === "teams") && <button
+          onClick={() => activeTab === "editions" ? loadEditions() : loadTeams()}
           className="ml-auto mb-1 flex items-center gap-1 text-purple-400 hover:text-white text-xs transition-colors"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />  {t("Reîncarcă")} </button>}
@@ -455,15 +444,56 @@ export default function AdminPanel() {
 
       <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 space-y-3">
 
+        {activeTab === "website" && <AdminWebsite api={api} />}
         {activeTab === "emails" && <AdminEmails api={api} />}
-        {activeTab === "leaderboard" && <AdminLeaderboard api={api} password={password} />}
-        {activeTab === "custom-events" && <AdminCustomEvents api={api} />}
-
-        {/* ── EDITIONS TAB ── */}
-        {activeTab === "editions" && (
+        {activeTab === "editions" && <>
+          <div className="flex flex-wrap gap-2">
+            {(["regular", "special"] as const).map(item => <button key={item} className={view === item || (view === "scores" && item === "regular") ? saveButton : "text-purple-200 px-4 py-2 text-sm"} onClick={() => setView(item)}>
+              {item === "regular" ? t("Sezoane") : t("Evenimente speciale")}
+            </button>)}
+          </div>
+          {view === "special" ? <AdminCustomEvents api={api} /> : <>
+            <div className="space-y-4 rounded-xl border border-purple-800/40 bg-purple-950/20 p-4 text-sm text-purple-200">
+              <div className="flex flex-wrap items-end gap-3">
+                <div className="flex-1 min-w-48"><label htmlFor="admin-season">{t("Sezon")}</label>
+                  <select id="admin-season" className={field} value={selected} onChange={e => setSelected(Number(e.target.value))}>
+                    {seasons.map(item => <option key={item.number} value={item.number}>S{item.number} · {item.number <= 2 ? t("Sezonul") + " " + item.number : item.name} · {item.startYear}</option>)}
+                  </select>
+                </div>
+                <button className="rounded-lg border border-purple-600 px-4 py-2" onClick={() => setView(view === "scores" ? "regular" : "scores")}>{view === "scores" ? t("Ediții") : t("Clasament")}</button>
+              </div>
+              {view === "regular" && <>
+                <details><summary className="cursor-pointer text-amber-300">{t("Creează sezon")}</summary>
+                  <form onSubmit={saveCalendar} className="mt-3 grid gap-3 sm:grid-cols-[1fr_10rem_auto] items-end">
+                    <input type="hidden" name="action" value="season" />
+                    <label>{t("Numele sezonului")}<input className={field} name="name" required maxLength={100} /></label>
+                    <label>{t("Anul de început al sezonului")}<input className={field} type="number" defaultValue={bucharestParts(new Date()).year} min={2026} max={2100} required name="startYear" /></label>
+                    <button className={saveButton} disabled={savingCalendar}>{t("Creează sezon")}</button>
+                  </form>
+                </details>
+                {season && <details key={`capacity-${selected}`} className="space-y-3">
+                  <summary className="cursor-pointer text-amber-300">{t("Capacitatea sezonului")}</summary>
+                  <AdminCapacity key={JSON.stringify(season.capacityRules)} seasonRules={season.capacityRules}
+                    onSave={value => saveCapacity(`seasons/${selected}`, value)} />
+                </details>}
+                <details key={selected}><summary className="cursor-pointer text-amber-300">{t("Adaugă ediție")}</summary>
+                  <form onSubmit={saveCalendar} className="mt-3 grid gap-3 sm:grid-cols-2 items-end">
+                    <input type="hidden" name="action" value="edition" />
+                    <label className="sm:col-span-2">{t("Data și ora în România")}<input className={field} type="datetime-local" name="date" required /></label>
+                    <label>{t("Indiciu în română")}<textarea className={field} name="clue" maxLength={2000} /></label>
+                    <label>{t("Indiciu în engleză")}<textarea className={field} name="clueEn" maxLength={2000} /></label>
+                    <button className={saveButton} disabled={savingCalendar || !season}>{t("Adaugă ediție")}</button>
+                  </form>
+                </details>
+              </>}
+            </div>
+            {view === "scores" && season && <AdminLeaderboard key={selected} api={api} password={password} selected={season} />}
+          </>}
+        </>}
+        {activeTab === "editions" && view === "regular" && (
           <>
             {loading && <p className="text-purple-400/60 text-sm text-center py-8">{t("Se încarcă edițiile...")}</p>}
-            {editions.map(ed => {
+            {editions.filter(ed => ed.seasonNumber === selected).map(ed => {
               const isExpanded = expandedEdition === ed.id;
               const isFull = ed.registeredCount >= ed.maxTeams;
               return (
@@ -481,7 +511,7 @@ export default function AdminPanel() {
                         </span>
                         <span className="text-sm font-medium text-white truncate">{t("Runda 4:")} {ed.secretClue || t("Indiciu nesetat")}</span>
                       </div>
-                      <p className="text-xs text-purple-300/60 mt-0.5">{new Date(ed.eventDate).toLocaleDateString(locale(), { timeZone: "Europe/Bucharest", weekday: "long", day: "numeric", month: "long", year: "numeric" })}</p>
+                      <p className="text-xs text-purple-300/60 mt-0.5">{new Date(ed.eventDate).toLocaleDateString(locale(), { timeZone: "Europe/Bucharest", weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" })}</p>
                     </div>
                     <div className="flex items-center gap-3 flex-shrink-0">
                       <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${
@@ -496,6 +526,11 @@ export default function AdminPanel() {
                   {isExpanded && (
                     <div className="border-t border-purple-800/30 px-4 py-4 space-y-4">
                       <div className="space-y-2">
+                        <form className="flex flex-wrap items-end gap-3 pb-3 text-purple-200 text-sm" onSubmit={saveCalendar} key={ed.eventDate}>
+                          <input type="hidden" name="action" value="date" /><input type="hidden" name="id" value={ed.id} />
+                          <label>{t("Data și ora în România")}<input className={field} type="datetime-local" name="date" required defaultValue={bucharestDateTimeInput(ed.eventDate)} /></label>
+                          <button disabled={savingCalendar} className={saveButton}>{t("Salvează data")}</button>
+                        </form>
                         <label htmlFor={`clue-${ed.id}`} className="text-sm text-amber-300 font-semibold">{t("Indiciu în română")}</label>
                         <textarea id={`clue-${ed.id}`} rows={3} maxLength={2000} value={editingClue[ed.id] ?? ed.secretClue ?? ""}
                           onChange={event => setEditingClue(values => ({ ...values, [ed.id]: event.target.value }))}
@@ -507,26 +542,9 @@ export default function AdminPanel() {
                           className="w-full rounded-lg bg-purple-950/60 border border-purple-700/50 p-3 text-white" />
                         {(editingClue[ed.id] !== undefined || editingClue[`${ed.id}:en`] !== undefined) && <button disabled={savingClueId === ed.id} onClick={() => saveClue(ed.id)} className="rounded-lg px-3 py-2 bg-amber-400 text-purple-950 font-semibold disabled:opacity-50">{savingClueId === ed.id ? t("Se salvează…") : t("Salvează indiciul")}</button>}
                       </div>
-                      <p className="text-xs text-purple-300">{t("Capacitate automată: 10 → 12 la 9 echipe acceptate → 15 la 11. Peste 15, fiecare echipă necesită acceptarea ta. Echipele în așteptare sunt afișate în ordinea înscrierii; locurile eliberate nu le promovează automat.")}</p>
-                      {/* Capacity editor */}
-                      <div className="flex items-center gap-3">
-                        <span className="text-xs text-purple-300/70 font-medium">{t("Capacitate maximă:")}</span>
-                        <input
-                          type="number"
-                          aria-label={t("Capacitate maximă:")}
-                          min={10}
-                          max={1000}
-                          value={editingCapacity[ed.id] ?? ed.maxTeams}
-                          onChange={e => setEditingCapacity(c => ({ ...c, [ed.id]: e.target.value }))}
-                          className="w-20 bg-purple-950/60 border border-purple-700/50 rounded-lg px-2.5 py-1 text-white text-sm outline-none focus:border-amber-400/60 text-center"
-                        />
-                        {editingCapacity[ed.id] !== undefined && (
-                          <button onClick={() => saveCapacity(ed.id)}
-                            className="flex items-center gap-1 px-3 py-1 bg-amber-400 text-purple-950 rounded-lg text-xs font-bold hover:bg-amber-300 transition-colors">
-                            <Save className="w-3 h-3" />  {t("Salvează")} </button>
-                        )}
-                      </div>
-
+                      <AdminCapacity key={JSON.stringify([ed.capacity, season?.capacityRules])} edition={ed} seasonRules={season?.capacityRules}
+                        onSave={value => saveCapacity(`editions/${ed.id}`, value)} />
+                      <p className="text-xs text-purple-300">{t("Echipele în așteptare se acceptă manual. Dacă nu mai sunt locuri, acceptarea unei echipe mărește capacitatea.")}</p>
                       {/* Registrations table */}
                       {ed.registrations.length === 0 ? (
                         <p className="text-purple-400/50 text-sm">{t("Nicio echipă înregistrată.")}</p>
@@ -598,14 +616,6 @@ export default function AdminPanel() {
 
                     </div>
                     {team.tagline && <p className="text-xs text-purple-300/50 mt-0.5 italic">"{team.tagline}"</p>}
-                    <div className="flex flex-wrap gap-1 mt-2">
-                      {team.members.map(m => (
-                        <span key={m.id} className="inline-flex items-center gap-1 text-[11px] bg-purple-900/40 border border-purple-700/30 rounded-full px-2 py-0.5 text-purple-200/70">
-                          {m.avatar} {m.name.split(" ")[0]}
-                          {m.role === "TEAM_LEADER" && <span className="text-amber-400">👑</span>}
-                        </span>
-                      ))}
-                    </div>
                   </div>
                   <div className="flex items-center gap-2 flex-shrink-0">
                     <button
@@ -624,132 +634,26 @@ export default function AdminPanel() {
                     </button>
                   </div>
                 </div>
+                <div className="mt-3 grid gap-2">{userRows(team.id)}</div>
               </div>
             ))}
+            <h2 className="pt-4 text-xl font-heading text-amber-300">{t("Fără echipă")}</h2>
+            {userRows(null)}
             {!loading && teams.length === 0 && (
               <p className="text-purple-400/50 text-sm text-center py-8">{t("Nicio echipă înregistrată.")}</p>
             )}
           </>
         )}
 
-        {/* ── THEMES TAB ── */}
-        {activeTab === "themes" && (
-          <div className="space-y-4">
-            {[...themeSuggestions]
-              .sort((a, b) => {
-                if (a.status === "PENDING" && b.status !== "PENDING") return -1;
-                if (a.status !== "PENDING" && b.status === "PENDING") return 1;
-                const dA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
-                const dB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
-                return dA - dB;
-              })
-              .map(theme => (
-              <div key={theme.id} className="relative rounded-xl border border-purple-800/40 bg-purple-950/20 px-6 py-4 flex flex-col md:flex-row justify-between gap-4 items-start md:items-center">
-                {theme.status !== "PENDING" && (
-                  <button
-                    onClick={() => {
-                      setConfirmDialog({
-                        isOpen: true,
-                        title: t("Ștergi această propunere?"),
-                        description: t("Ești sigur că vrei să ștergi definitiv această temă de pe ecran?"),
-                        action: async () => {
-                          if (savingThemeId) return;
-                          setSavingThemeId(theme.id);
-                          try {
-                            await api("DELETE", `/api/theme-suggestions/${theme.id}`);
-                            await loadThemes();
-                          } catch (error) {
-                            showToast(error instanceof Error ? error.message : t("Eroare server"), false);
-                          } finally { setSavingThemeId(null); }
-                        }
-                      });
-                    }}
-                    className="absolute top-3 right-3 text-purple-400/50 hover:text-red-400 transition-colors p-1"
-                    aria-label={t("Șterge propunerea")} title={t("Șterge propunerea")}
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                )}
-                <div className="pr-8">
-                  <h3 className="font-bold text-white text-lg">{theme.themeName}</h3>
-                  <div className="text-xs text-purple-400 mt-1">{t("Propus de:")} <span className="text-amber-300">{theme.proposedBy}</span> {theme.createdAt ? t("la {0}", [new Date(theme.createdAt).toLocaleDateString(locale())]) : ""}</div>
-                  <div className="mt-2 text-sm text-purple-200 bg-purple-950/40 p-3 rounded-lg max-w-xl">
-                    {theme.description}
-                  </div>
-                </div>
-                <div className="flex flex-col items-end gap-2 shrink-0">
-                  <div className="bg-[#0d041a] px-3 py-1.5 rounded-lg border border-purple-800/40 text-center w-full">
-                    <span className="block text-[10px] text-purple-400 uppercase tracking-widest">{t("Scor Popularitate")}</span>
-                    <span className="font-bold text-amber-400 text-lg">{theme.popularityScore}</span>
-                  </div>
-                  {theme.status === "PENDING" ? (
-                    <div className="flex gap-2 w-full mt-1">
-                      <button
-                        disabled={savingThemeId !== null}
-                        onClick={() => void updateThemeStatus(theme.id, "APPROVED")}
-                        className="flex-1 bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-400 text-xs font-bold py-1.5 rounded border border-emerald-500/30 transition-colors"
-                      >
-                         {t("DA")} </button>
-                      <button
-                        disabled={savingThemeId !== null}
-                        onClick={() => void updateThemeStatus(theme.id, "REJECTED")}
-                        className="flex-1 bg-red-500/20 hover:bg-red-500/30 text-red-400 text-xs font-bold py-1.5 rounded border border-red-500/30 transition-colors"
-                      >
-                         {t("NU")} </button>
-                    </div>
-                  ) : (
-                    <span className={`w-full text-center text-[10px] uppercase font-bold px-2 py-1.5 rounded ${theme.status === "APPROVED" ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30" : "bg-red-500/20 text-red-300 border border-red-500/30"}`}>
-                      {theme.status === "APPROVED" ? t("ACCEPTAT (ELIGIBIL)") : t("RESPINS")}
-                    </span>
-                  )}
-                </div>
-              </div>
-            ))}
-            {!loading && themeSuggestions.length === 0 && (
-              <p className="text-purple-400/50 text-sm text-center py-8">{t("Nicio temă propusă până acum.")}</p>
-            )}
-          </div>
-        )}
-
-        {/* ── USERS TAB ── */}
-        {activeTab === "users" && (
-          <div className="space-y-4">
-            <h2 className="text-xl font-bold text-white mb-4">{t("Membri & Conturi")}</h2>
-            <div className="grid gap-3">
-              {users.map(u => (
-                <div key={u.id} className="rounded-xl border border-purple-800/40 bg-[#120722]/80 px-5 py-4 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-                  <div>
-                    <h3 className="font-bold text-amber-100 flex items-center gap-2">
-                      {u.name}
-                      {u.role === "TEAM_LEADER" && <Crown className="w-3.5 h-3.5 text-amber-400" />}
-                    </h3>
-                    <div className="text-xs text-purple-300 mt-1">{u.email} {u.phoneNumber ? `• ${u.phoneNumber}` : ""}</div>
-                    <div className="text-[10px] text-purple-400/60 mt-1 font-mono">ID: {u.id}  {t("• Echipa ID:")} {u.teamId || t("Niciuna")}</div>
-                  </div>
-                  <div className="flex gap-2 w-full md:w-auto">
-                    <button
-                      onClick={() => deleteUser(u.id)}
-                      className="w-full md:w-auto bg-red-500/10 hover:bg-red-500/20 text-red-400 text-xs px-4 py-2 rounded-lg transition-colors border border-red-500/20 flex items-center justify-center gap-1.5"
-                    >
-                      <X className="w-3.5 h-3.5" />  {t("Șterge")} </button>
-                  </div>
-                </div>
-              ))}
-              {!loading && users.length === 0 && (
-                <p className="text-purple-400/50 text-sm text-center py-8">{t("Niciun utilizator înregistrat.")}</p>
-              )}
-            </div>
-          </div>
-        )}
-
         {/* ── SIMULATOR TAB ── */}
         {activeTab === "simulator" && (
           <div className="rounded-xl border border-purple-800/40 bg-purple-950/20 px-6 py-6 space-y-6">
             <div>
+              <AdminGames api={api} onWeekChange={setPreviewWeek} />
               <h2 className="text-xl font-bold text-white mb-1">{t("Simulator Jocuri Săptămânale")}</h2>
               <p className="text-sm text-purple-300/70 mb-4">{t("Testează cum vor arăta puzzle-urile și dacă este activ indiciul în oricare săptămână din viitor.")}</p>
 
-              <div className="flex items-center gap-3 bg-[#0c0317] p-4 rounded-lg border border-purple-800/40 w-fit">
+              <div className="flex flex-wrap items-center gap-3 bg-[#0c0317] p-4 rounded-lg border border-purple-800/40 w-fit">
                 <div>
                   <label htmlFor="admin-preview-week" className="text-xs text-purple-300/70 block mb-1">{t("Săptămâna curentă în aplicație")}</label>
                   <input
@@ -762,15 +666,15 @@ export default function AdminPanel() {
                     className="w-32 bg-purple-950/60 border border-purple-700/50 rounded-lg px-3 py-2 text-white text-sm outline-none focus:border-amber-400/60 text-center font-mono"
                   />
                 </div>
-                <div className="pt-5 flex gap-2">
+                <div className="pt-5 flex flex-wrap gap-2">
                   <button
                     onClick={() => {
                       if (previewWeek === "") {
                         sessionStorage.removeItem("admin_preview_week");
-                        window.location.href = "/";
+                        window.location.href = "/#games";
                       } else {
                         sessionStorage.setItem("admin_preview_week", previewWeek);
-                        window.location.href = "/";
+                        window.location.href = "/#games";
                       }
                     }}
                     className="bg-amber-400 hover:bg-amber-300 text-purple-950 font-bold px-4 py-2 rounded-lg text-sm transition-colors"

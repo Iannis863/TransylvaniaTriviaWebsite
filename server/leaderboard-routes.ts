@@ -15,7 +15,7 @@ export function registerLeaderboardRoutes(app: Express, checkAuth: RequestHandle
     try {
       const [identities, seasons, teams] = await Promise.all([storage.getLeaderboardIdentities(), storage.getLeaderboardSeasons(), storage.getAllTeams()]);
       res.set("Cache-Control", "no-store");
-      res.json({ identities, seasons: seasons.map(({ id, startYear, number, updatedAt, data }) => ({ id, startYear, number, updatedAt, editions: data.editions.map(item => item.number) })), teams: teams.map(({ id, name }) => ({ id, name })) });
+      res.json({ identities, seasons: seasons.map(({ id, startYear, number, updatedAt, data }) => ({ id, startYear, number, name: data.name, updatedAt, editions: data.editions.map(item => item.number) })), teams: teams.map(({ id, name }) => ({ id, name })) });
     } catch { res.status(500).json({ message: "Clasamentul nu a putut fi încărcat." }); }
   });
   app.post("/api/admin/leaderboard/import", checkAuth, (req, res, next) => {
@@ -26,7 +26,7 @@ export function registerLeaderboardRoutes(app: Express, checkAuth: RequestHandle
   }, async (req, res) => {
     try {
       const startYear = z.coerce.number().int().min(2026).max(2100).parse(req.query.year);
-      const number = z.coerce.number().int().min(1).max(2).parse(req.query.season);
+      const number = z.coerce.number().int().min(1).parse(req.query.season);
       if (!Buffer.isBuffer(req.body)) return void res.status(400).json({ message: "Fișier Excel invalid. Încarcă un fișier .xlsx neprotejat." });
       const parsed = await parseLeaderboard(req.body);
       const plan = req.query.preview === "1"

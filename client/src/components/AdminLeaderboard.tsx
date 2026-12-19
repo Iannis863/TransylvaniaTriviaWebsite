@@ -2,22 +2,20 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { t, locale } from "@/lib/i18n";
 import type { LeaderboardIdentity } from "@shared/leaderboard";
-import { bucharestParts } from "@shared/event-time";
+
 
 type AdminApi = (method: string, path: string, body?: unknown) => Promise<any>;
 interface AdminData {
   identities: LeaderboardIdentity[];
   teams: { id: string; name: string }[];
-  seasons: { id: string; startYear: number; number: number; updatedAt: string; editions: number[] }[];
+  seasons: { name?: string; id: string; startYear: number; number: number; updatedAt: string; editions: number[] }[];
 }
 interface Preview {
   teams: number; editions: number[]; totalWarnings: number; autoLinked: number;
   rows: { name: string; scores: Record<string, number>; total: number }[];
 }
-export default function AdminLeaderboard({ api, password }: { api: AdminApi; password: string }) {
-  const now = bucharestParts(new Date());
-  const [year, setYear] = useState(now.month <= 6 ? now.year - 1 : now.year);
-  const [season, setSeason] = useState(now.month <= 6 ? 2 : 1);
+export default function AdminLeaderboard({ api, password, selected }: { api: AdminApi; password: string; selected: { startYear: number; number: number } }) {
+  const { startYear: year, number: season } = selected;
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [data, setData] = useState<AdminData | null>(null);
@@ -80,16 +78,6 @@ export default function AdminLeaderboard({ api, password }: { api: AdminApi; pas
       <p className="mt-2 text-sm text-purple-300/80">{t("Edițiile din fișier înlocuiesc rezultatele publicate pentru acele ediții. Edițiile absente și celelalte sezoane se păstrează. Numele identice sunt asociate automat la primul import.")}</p>
     </div>
     <div className="rounded-xl border border-purple-800/40 bg-[#120622] p-5">
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div><label htmlFor="leaderboard-year" className="mb-1 block text-xs text-purple-300">{t("Anul de început al sezonului")}</label>
-          <input id="leaderboard-year" type="number" min="2026" max="2100" value={year} disabled={busy} onChange={event => { setYear(Number(event.target.value)); setPreview(null); }} className={inputClass} />
-        </div>
-        <div><label htmlFor="admin-leaderboard-season" className="mb-1 block text-xs text-purple-300">{t("Sezon")}</label>
-          <select id="admin-leaderboard-season" value={season} disabled={busy} onChange={event => { setSeason(Number(event.target.value)); setPreview(null); }} className={inputClass}>
-            <option value={1}>{t("Sezonul 1 · toamnă")}</option><option value={2}>{t("Sezonul 2 · primăvară")}</option>
-          </select>
-        </div>
-      </div>
       <label htmlFor="leaderboard-file" className="mb-1 mt-4 block text-xs text-purple-300">{t("Fișier Excel (.xlsx, maximum 2 MB)")}</label>
       <input ref={fileInput} id="leaderboard-file" type="file" accept=".xlsx" disabled={busy} className={`${inputClass} file:mr-3 file:rounded file:border-0 file:bg-purple-800 file:px-3 file:py-1 file:text-purple-100`} onChange={event => {
         const selected = event.target.files?.[0] ?? null;
@@ -114,7 +102,7 @@ export default function AdminLeaderboard({ api, password }: { api: AdminApi; pas
     <div>
       <div className="mb-3 flex items-center justify-between gap-3"><h3 className="font-semibold text-white">{t("Istoric publicat")}</h3><button className="text-sm text-amber-300 disabled:opacity-40" disabled={busy || loading || !!savingLink} onClick={() => void load()}>{t("Reîncarcă")}</button></div>
       {loading && <p role="status" className="text-sm text-purple-300">{t("Se încarcă…")}</p>}
-      {data?.seasons.slice().sort((a, b) => b.startYear - a.startYear || b.number - a.number).map(item => <p key={item.id} className="mb-2 text-sm text-purple-200">{t("Sezonul {0} · {1}–{2}", [item.number, item.startYear, item.startYear + 1])} — {t("Ediții: {0}", [item.editions.join(", ")])} · {new Date(item.updatedAt).toLocaleString(locale(), { timeZone: "Europe/Bucharest" })}</p>)}
+      {data?.seasons.slice().sort((a, b) => b.startYear - a.startYear || b.number - a.number).map(item => <p key={item.id} className="mb-2 text-sm text-purple-200">{item.name || t("Sezonul {0} · {1}–{2}", [item.number, item.startYear, item.startYear + 1])} — {t("Ediții: {0}", [item.editions.join(", ")])} · {new Date(item.updatedAt).toLocaleString(locale(), { timeZone: "Europe/Bucharest" })}</p>)}
       {data && !data.seasons.length && <p className="text-sm text-purple-300">{t("Nu există încă rezultate publicate.")}</p>}
     </div>
     <div>

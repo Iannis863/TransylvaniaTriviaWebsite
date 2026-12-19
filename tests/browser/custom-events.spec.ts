@@ -180,7 +180,7 @@ test('maximum-length event text wraps on narrow screens and a failed request off
   await expect(page.getByRole('heading', { name: 'E'.repeat(100), exact: true })).toBeVisible();
 });
 
-test('admin creates and publishes an event and explicitly accepts waiting teams after changing capacity', async ({ page }) => {
+test('admin creates and publishes an event and expands capacity by accepting a waiting team', async ({ page }) => {
   await page.goto('/admin');
   await page.getByLabel('Parolă de Administrator', { exact: true }).fill('browser-test-admin');
   await page.getByRole('button', { name: 'Autentifică-te', exact: true }).click();
@@ -219,10 +219,6 @@ test('admin creates and publishes an event and explicitly accepts waiting teams 
   await card.getByRole('button', { expanded: false }).click();
   const row = card.getByRole('row').filter({ hasText: 'Hermes așteptare' });
   await expect(row).toBeVisible();
-  await card.getByRole('button', { name: 'Editează evenimentul', exact: true }).click();
-  await dialog.getByLabel('Număr maxim de echipe', { exact: true }).fill('2');
-  await dialog.getByRole('button', { name: 'Salvează evenimentul', exact: true }).click();
-  await expect(dialog).toBeHidden();
   await expect(row).toContainText('În așteptare');
   await row.getByRole('button', { name: 'Acceptă echipa', exact: true }).click();
   await expect(row).toContainText('Acceptată');

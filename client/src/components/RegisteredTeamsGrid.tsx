@@ -21,11 +21,13 @@ export interface RegisteredTeamsGridProps {
   isLoading?: boolean;
   hasError?: boolean;
   customEvent?: boolean;
+  waitlistOnly?: boolean;
 }
 
 export default function RegisteredTeamsGrid({
   teams,
-  maxTeams = 25,
+  maxTeams,
+  waitlistOnly,
   editionLabel,
   isLoading = false,
   hasError = false,
@@ -51,7 +53,7 @@ export default function RegisteredTeamsGrid({
                    {t("GRILA DE START •")} {editionLabel}
                 </h3>
                 <p className="text-xs text-purple-300/80 mt-0.5">
-                   {customEvent ? t("Lista publică a echipelor confirmate pentru acest eveniment.") : t("Lista publică a echipelor validate pentru confruntarea de marți")} </p>
+                   {t("Lista publică a echipelor confirmate pentru acest eveniment.")} </p>
               </div>
 
               {/* Progress & Slots Counter */}
@@ -62,7 +64,9 @@ export default function RegisteredTeamsGrid({
                 </div>
                 <Progress value={percentageOccupied} className="h-2.5 bg-purple-950 border border-purple-800" />
                 <div className="text-[11px] text-purple-400/80 mt-1">
-                  {maxTeams - teams.length > 0
+                  {waitlistOnly && teams.length < maxTeams
+                    ? t("Locurile libere sunt rezervate echipelor în așteptare.")
+                    : maxTeams - teams.length > 0
                     ? t("Mai sunt {0} mese disponibile", [maxTeams - teams.length])
                     : t("Toate locurile au fost epuizate!")}
                 </div>

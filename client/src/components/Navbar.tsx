@@ -1,3 +1,4 @@
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from "./ui/dropdown-menu";
 import { t, useLanguage } from "@/lib/i18n";
 import { useState, useRef, useEffect, useLayoutEffect, useCallback } from "react";
 import { useLocation } from "wouter";
@@ -27,18 +28,19 @@ const NAV_LINKS = [
   { id: "registration", label: "Înscrieri",        icon: Users     },
   { id: "games",        label: "Jocuri",           icon: Gamepad2  },
   { id: "leaderboard",  label: "Clasament",        icon: Trophy    },
-  { id: "rulebook",     label: "Regulament",       icon: BookOpen  },
-  { id: "team",         label: "Echipa Mea",       icon: Crown     },
   { id: "prizes",       label: "Premii & Locație", icon: Crown     },
+  { id: "rulebook",     label: "Cum se joacă?",    icon: BookOpen  },
 ];
 
 interface NavbarProps {
+  logo?: string;
   activeSection: string;
   onNavigate: (section: string) => void;
   editionLabel?: string;
 }
 
 export default function Navbar({
+  logo,
   activeSection,
   onNavigate,
   editionLabel = t("Marți 20:00"),
@@ -269,7 +271,7 @@ export default function Navbar({
             className="flex min-w-0 max-w-[16rem] items-center gap-2.5 pl-2 sm:pl-3 text-left group"
           >
             <div className="relative w-9 h-9 sm:w-10 sm:h-10 shrink-0 rounded-full overflow-hidden p-0.5 ring-1 ring-amber-400/50 shadow-[0_0_15px_rgba(246,184,40,0.3)] group-hover:scale-105 transition-transform">
-              <img src="/logo-main.webp" width={880} height={880} alt="Transilvania Trivia" className="w-full h-full object-cover rounded-full" />
+              {logo && <img src={logo} width={880} height={880} alt="Transilvania Trivia" className="w-full h-full object-contain rounded-full" />}
             </div>
             <div className="flex min-w-0 flex-col">
               <span className="truncate font-heading text-lg sm:text-xl text-gold-gradient tracking-widest leading-none drop-shadow">
@@ -343,9 +345,9 @@ export default function Navbar({
                     {copied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3 text-purple-400" />}
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={() => setLocation("/cont")}
+                <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                <button type="button"
                   className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/10 border border-amber-400/30 cursor-pointer hover:bg-amber-500/20 transition-all"
                   title={t("Contul Meu")}
                   aria-label={t("Contul Meu")}
@@ -357,6 +359,13 @@ export default function Navbar({
                     {user.name.split(" ")[0]}
                   </span>
                 </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="bg-[#120622] border-purple-700 text-purple-100">
+                  <DropdownMenuItem onSelect={() => setLocation("/cont")}>{t("Contul Meu")}</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => setLocation("/echipa")}>{t("Echipa Mea")}</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => logout()}>{t("Deconectare")}</DropdownMenuItem>
+                </DropdownMenuContent>
+                </DropdownMenu>
                 <button
                   onClick={logout}
                   className="w-8 h-8 rounded-full flex items-center justify-center text-purple-400 hover:text-red-400 hover:bg-purple-900/30 transition-colors"
@@ -425,6 +434,7 @@ export default function Navbar({
                     <LogOut className="w-4 h-4" />
                   </button>
                 </div>
+                <button className="rounded-xl border border-purple-700/50 p-2 text-sm text-amber-300" onClick={() => { setMobileMenuOpen(false); setLocation("/echipa"); }}>{t("Echipa Mea")}</button>
                 {team && (
                   <button
                     onClick={copyInviteCode}

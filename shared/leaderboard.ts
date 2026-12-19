@@ -11,6 +11,7 @@ export interface LeaderboardEdition {
   scores: Record<string, number>;
 }
 export interface LeaderboardSeasonData {
+  name?: string;
   editions: LeaderboardEdition[];
 }
 export interface LeaderboardSeason {
@@ -21,7 +22,7 @@ export interface LeaderboardSeason {
   data: LeaderboardSeasonData;
 }
 export interface PublicLeaderboard {
-  seasons: { id: string; startYear: number; number: number; updatedAt: string; editions: { number: number; eventDate: string }[] }[];
+  seasons: { name?: string; id: string; startYear: number; number: number; updatedAt: string; editions: { number: number; eventDate: string }[] }[];
   rows: { id: string; name: string; teamId: string | null; scores: Record<string, number>; total: number }[];
 }
 export function leaderboardNameKey(name: string) {

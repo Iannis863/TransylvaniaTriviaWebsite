@@ -1,7 +1,9 @@
+import type { CapacitySetting } from "./booking.js";
 import { bucharestParts, bucharestDateKey, eventDateInBucharest } from "./event-time.js";
 export interface ScheduleEdition {
   id: string;
   year?: number;
+  instant?: string;
   seasonNumber: number;
   seasonName: string;
   editionNumber: number; // 1 to 15
@@ -13,6 +15,7 @@ export interface ScheduleEdition {
   description: string;
   secretClue: string;
   maxTeams: number;
+  capacity?: CapacitySetting;
 }
 
 // 1. Predefined Season 1 Schedule (15 Editions)
@@ -100,6 +103,7 @@ export function getFullSchedule(baseYear: number = bucharestParts(new Date()).ye
 }
 
 export function getEditionDateTime(edition: ScheduleEdition, baseYear?: number): Date {
+  if (edition.instant) return new Date(edition.instant);
   const now = bucharestParts(new Date());
   const academicBaseYear = now.month <= 6 ? (baseYear ?? now.year) - 1 : (baseYear ?? now.year);
   const year = edition.year ?? academicBaseYear + edition.yearOffset;
@@ -131,8 +135,8 @@ export interface ActiveEditionState {
 /**
  * Automatically computes the Next/Current Active Edition based on the schedule and system time.
  */
-export function getCurrentOrNextEdition(now: Date = new Date()): ActiveEditionState {
-  const allEditions = getFullSchedule(bucharestParts(now).year, now);
+export function getCurrentOrNextEdition(now: Date = new Date(), calendar?: ScheduleEdition[]): ActiveEditionState {
+  const allEditions = calendar ?? getFullSchedule(bucharestParts(now).year, now);
   
   // Find all upcoming editions where event time is in the future or within the active 4-hour window
   const editionsWithDates = allEditions.map((ed) => {
@@ -154,6 +158,7 @@ export function getCurrentOrNextEdition(now: Date = new Date()): ActiveEditionSt
   let chosen = editionsWithDates.find((item) => item.endWindow.getTime() > now.getTime());
 
   // If all are in the past (e.g. end of May), wrap around to Season 1 Edition 1 of next cycle
+  if (!chosen && calendar) chosen = editionsWithDates.at(-1);
   if (!chosen) {
     const nextYearEditions = getFullSchedule(bucharestParts(now).year + 1, now);
     const firstEd = nextYearEditions[0];
@@ -185,7 +190,7 @@ export function getCurrentOrNextEdition(now: Date = new Date()): ActiveEditionSt
   const eventParts = bucharestParts(eventDate);
   const weekday = new Intl.DateTimeFormat("ro-RO", { weekday: "long", timeZone: "Europe/Bucharest" }).format(eventDate);
   const formattedDate = `${weekday[0].toUpperCase() + weekday.slice(1)}, ${eventParts.day} ${monthNamesRo[eventParts.month - 1]} ${eventParts.year}`;
-  const formattedTime = "20:00";
+  const formattedTime = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Bucharest", hour: "2-digit", minute: "2-digit" }).format(eventDate);
 
   return {
     currentEdition: edition,
@@ -195,7 +200,7 @@ export function getCurrentOrNextEdition(now: Date = new Date()): ActiveEditionSt
     seasonName: edition.seasonName,
     seasonNumber: edition.seasonNumber,
     editionNumber: edition.editionNumber,
-    totalEditions: 15,
+    totalEditions: allEditions.filter(item => item.seasonNumber === edition.seasonNumber).length,
     theme: edition.theme,
     secretClue: edition.secretClue,
     isHappeningToday,

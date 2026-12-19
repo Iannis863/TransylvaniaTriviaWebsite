@@ -11,6 +11,7 @@ import Home from "@/pages/Home";
 import PageErrorBoundary from "@/components/PageErrorBoundary";
 
 const AdminPanel = lazy(() => import("@/pages/AdminPanel"));
+const Team = lazy(() => import("@/pages/Team"));
 const Account = lazy(() => import("@/pages/Account"));
 const CustomEvent = lazy(() => import("@/pages/CustomEvent"));
 
@@ -20,6 +21,7 @@ function Router() {
       <Switch>
         <Route path="/" component={Home} />
         <Route path="/admin" component={AdminPanel} />
+        <Route path="/echipa" component={Team} />
         <Route path="/cont" component={Account} />
         <Route path="/:slug" component={CustomEvent} />
         <Route component={NotFound} />

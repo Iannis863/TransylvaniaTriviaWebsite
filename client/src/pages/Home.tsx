@@ -1,25 +1,39 @@
+import { lazy, Suspense } from "react";
 import LeaderboardSection from "@/components/LeaderboardSection";
-import { t, locale } from "@/lib/i18n";
+import { defaultWebsite, displayVenue, renderCopy, smallLogo, type Website } from "@shared/website";
+import { t, locale, useLanguage } from "@/lib/i18n";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useAuth } from "@/lib/auth-context";
-import { getCurrentOrNextEdition, type ActiveEditionState } from "@shared/schedule";
+import type { ActiveEditionState } from "@shared/schedule";
 import Navbar from "@/components/Navbar";
 import HeroSection from "@/components/HeroSection";
 import LiveRegistrationSection from "@/components/LiveRegistrationSection";
 import RegisteredTeamsGrid, { type RegisteredTeamItem } from "@/components/RegisteredTeamsGrid";
 import MiniGamesHub from "@/components/MiniGamesHub";
-import RulebookSection from "@/components/RulebookSection";
-import TeamDashboard from "@/components/TeamDashboard";
-import PrizesSection from "@/components/PrizesSection";
+const RulebookSection = lazy(() => import("@/components/RulebookSection"));
+const PrizesSection = lazy(() => import("@/components/PrizesSection"));
 import FooterSection from "@/components/FooterSection";
 
+type ScheduleResponse = Omit<ActiveEditionState, "eventDate"> & {
+  eventDate: string;
+  website?: Website;
+  teams: RegisteredTeamItem[];
+  isFull: boolean;
+};
+declare global { interface Window { initialSchedule?: Promise<ScheduleResponse | null> } }
+
 // Ordered list of section IDs matching the navbar links
-const SECTION_IDS = ["hero", "registration", "games", "leaderboard", "rulebook", "team", "prizes"];
+const SECTION_IDS = ["hero", "registration", "games", "leaderboard", "prizes", "rulebook"];
 
 export default function Home() {
   const { isLoading: isAuthLoading } = useAuth();
   const [activeSection, setActiveSection] = useState("hero");
-  const [scheduleState, setScheduleState] = useState<ActiveEditionState>(getCurrentOrNextEdition());
+  const [scheduleState, setScheduleState] = useState<(ActiveEditionState & { website?: Website }) | null>(null);
+  const website = scheduleState?.website ?? defaultWebsite;
+  const language = useLanguage();
+  useEffect(() => {
+    document.title = "Transilvania Trivia — " + (scheduleState ? renderCopy(website.title, website.venue, language) : t("QUIZ SĂPTĂMÂNAL"));
+  }, [website, language, scheduleState]);
   const [isWaitlistOnly, setIsWaitlistOnly] = useState(false);
   const [registeredTeams, setRegisteredTeams] = useState<RegisteredTeamItem[]>([]);
   const [isLoadingTeams, setIsLoadingTeams] = useState(true);
@@ -43,7 +57,7 @@ export default function Home() {
       cancelAnimationFrame(frame);
       window.removeEventListener("hashchange", navigateToHash);
     };
-  }, [isAuthLoading]);
+  }, [isAuthLoading, scheduleState?.currentEdition.id]);
 
   // Fetch active registered teams for the upcoming edition
   const fetchRegistrations = useCallback(async () => {
@@ -52,23 +66,16 @@ export default function Home() {
     registrationsRequest.current = controller;
     setIsLoadingTeams(true);
     try {
-      const [res, scheduleResponse] = await Promise.all([
-        fetch("/api/registrations/active", { signal: controller.signal }),
-        fetch("/api/schedule/current", { signal: controller.signal }),
-      ]);
-      if (!res.ok || !scheduleResponse.ok) throw new Error("Registration data unavailable");
-      const state = await scheduleResponse.json();
-      let data = await res.json();
-      // The two requests can straddle the Wednesday edition boundary.
-      if (data.editionId !== state.currentEdition.id) {
-        const current = await fetch(`/api/registrations/active?editionId=${encodeURIComponent(state.currentEdition.id)}`, { signal: controller.signal });
-        if (!current.ok) throw new Error("Registration data unavailable");
-        data = await current.json();
-      }
+      const initial = window.initialSchedule;
+      delete window.initialSchedule;
+      const state: ScheduleResponse | null = initial ? await initial :
+        await fetch("/api/schedule/current", { signal: controller.signal }).then(response => response.ok ? response.json() : null);
+      if (!state?.currentEdition) throw new Error("Registration data unavailable");
       if (controller.signal.aborted) return;
       setIsWaitlistOnly(state.isFull);
-      setScheduleState({ ...state, eventDate: new Date(state.eventDate) });
-      setRegisteredTeams(data.teams || []);
+      const site = state.website ?? defaultWebsite;
+      setScheduleState({ ...state, website: { ...site, venue: displayVenue(site.venue) }, eventDate: new Date(state.eventDate) });
+      setRegisteredTeams(state.teams || []);
       setTeamsError(false);
     } catch {
       if (!controller.signal.aborted) setTeamsError(true);
@@ -126,7 +133,7 @@ export default function Home() {
     });
 
     return () => observer.disconnect();
-  }, [scheduleState.currentEdition.id]);
+  }, [scheduleState?.currentEdition.id]);
 
   const handleNavigate = (sectionId: string) => {
     setActiveSection(sectionId);
@@ -142,17 +149,18 @@ export default function Home() {
     }
   };
 
-  const displayDate = scheduleState.eventDate.toLocaleDateString(locale(), { timeZone: "Europe/Bucharest", weekday: "long", day: "numeric", month: "long", year: "numeric" });
-  const editionLabel = t("{0}, ora 20:00", [displayDate]);
+  const displayDate = scheduleState?.eventDate.toLocaleDateString(locale(), { timeZone: "Europe/Bucharest", weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  const editionLabel = scheduleState ? displayDate + ", " + scheduleState.formattedTime : t("Se încarcă…");
 
   return (
     <div className="min-h-screen bg-[#07020d] text-foreground flex flex-col selection:bg-amber-400 selection:text-purple-950">
 
       {/* Top Navbar */}
       <Navbar
+        logo={scheduleState ? smallLogo(website.logo) : undefined}
         activeSection={activeSection}
         onNavigate={handleNavigate}
-        editionLabel={t("Ediția #{0} • {1}", [scheduleState.editionNumber, displayDate])}
+        editionLabel={scheduleState ? t("Ediția #{0} • {1}", [scheduleState.editionNumber, displayDate]) : t("Se încarcă…")}
       />
 
       {/* Main Content Sections */}
@@ -160,50 +168,55 @@ export default function Home() {
 
         {/* 1. Hero & Countdown Section */}
         <div id="hero">
-          <HeroSection
+          {scheduleState ? <HeroSection website={website} scheduleState={scheduleState}
             onRegisterClick={() => handleNavigate("registration")}
             registeredCount={registeredTeams.length}
             maxTeams={scheduleState.currentEdition.maxTeams}
-          />
+          /> : <section className="flex min-h-[92dvh] flex-col items-center px-4 pt-28 sm:pt-36">
+            <div className="mt-16 mb-2 aspect-square w-[282px] sm:w-[352px] md:w-[422px] lg:w-[440px]" aria-hidden="true" />
+            <h1 className="text-center text-3xl sm:text-5xl font-heading tracking-widest text-gold-gradient">{t("QUIZ SĂPTĂMÂNAL")}</h1>
+            {!teamsError && <p role="status" className="py-8">{t("Se încarcă…")}</p>}
+          </section>}
         </div>
 
         {/* 2. Live Registration Section */}
-        <LiveRegistrationSection
+        {!scheduleState ? <section id="registration" className="min-h-[700px] py-12 text-center">
+          {teamsError && <div role="alert"><p>{t("Lista echipelor nu a putut fi actualizată. Încearcă din nou.")}</p>
+            <button onClick={fetchRegistrations} className="mt-3 underline">{t("Reîncearcă")}</button></div>}
+        </section> : scheduleState.eventDate.getTime() <= Date.now() ? <section id="registration" className="py-12 px-4 text-center text-amber-300">{t("Înscrierile pentru această ediție s-au închis")}</section> : <LiveRegistrationSection
           key={scheduleState.currentEdition.id}
           editionId={scheduleState.currentEdition.id}
+          expectedDate={scheduleState.eventDate.toISOString()}
           editionLabel={editionLabel}
+          venue={website.venue.name}
           isFull={isWaitlistOnly}
-          onRegistrationSuccess={fetchRegistrations}
-        />
+        />}
 
         {/* 3. Live Registered Teams Grid */}
-        <RegisteredTeamsGrid
+        {scheduleState && <RegisteredTeamsGrid
           teams={registeredTeams}
+          waitlistOnly={isWaitlistOnly}
           maxTeams={scheduleState.currentEdition.maxTeams}
           editionLabel={t("Ediția #{0} ({1})", [scheduleState.editionNumber, displayDate])}
           onRefresh={fetchRegistrations}
           isLoading={isLoadingTeams}
           hasError={teamsError}
-        />
+        />}
 
         {/* 4. Weekly Mini-Games Hub */}
         <MiniGamesHub />
 
         <LeaderboardSection />
 
-        {/* 5. Rulebook & Theme Validator */}
-        <RulebookSection />
-
-        {/* 6. Team Dashboard */}
-        <TeamDashboard />
-
-        {/* 7. Prizes & Venue */}
-        <PrizesSection />
+        <Suspense fallback={<div id="prizes" className="min-h-[700px]" />}>
+          {scheduleState ? <PrizesSection website={website} eventDate={scheduleState.eventDate} editionLabel={editionLabel} /> : <div id="prizes" className="min-h-[700px]" />}
+        </Suspense>
+        <Suspense fallback={<div id="rulebook" className="min-h-[700px]" />}> <RulebookSection /></Suspense>
 
       </main>
 
       {/* Footer */}
-      <FooterSection />
+      <FooterSection website={scheduleState ? website : undefined} />
 
     </div>
   );

@@ -28,6 +28,8 @@ export async function setupVite(server: Server, app: Express) {
     appType: "custom",
   });
 
+  // Never send the SPA as a successful response to an unknown API request.
+  app.use("/api", (_req, res) => res.status(404).json({ message: "Ruta API nu este disponibilă." }));
   app.use(vite.middlewares);
 
   app.use("*", async (req, res, next) => {

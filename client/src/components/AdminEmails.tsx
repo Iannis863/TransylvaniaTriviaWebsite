@@ -7,10 +7,10 @@ interface Payload { to: string; subject: string; html: string; text: string }
 interface Delivery { id: string; kind: string; payload: Payload; eventDate: string; sentAt: string | null; cancelledAt: string | null; lastAttemptAt: string | null; lastError: string | null }
 interface EmailData {
   from: string; provider: string; configured: boolean;
-  templates: { kind: string; audience: string; payload: Payload }[];
+  templates: { member: boolean; raw?: { subject: string; message: string }; kind: string; audience: string; payload: Payload }[];
   deliveries: Delivery[];
 }
-const labels: Record<string, string> = { confirmation: "Confirmare / acceptare", waitlist: "Listă de așteptare", reminder: "Memento", "password-reset": "Resetare parolă", welcome: "Cont creat cu succes", "games-completed": "Secret deblocat" };
+const labels: Record<string, string> = { confirmation: "Confirmare / acceptare", waitlist: "Listă de așteptare", "waitlist-admin": "Alertă pentru organizator", reminder: "Memento", "password-reset": "Resetare parolă", welcome: "Cont creat cu succes", "games-completed": "Secret deblocat" };
 const date = (value: string | null) => value ? new Date(value).toLocaleString(locale(), { timeZone: "Europe/Bucharest" }) : "—";
 export default function AdminEmails({ api }: { api: (method: string, path: string, body?: unknown) => Promise<any> }) {
   const language = useLanguage();
@@ -44,6 +44,8 @@ export default function AdminEmails({ api }: { api: (method: string, path: strin
     void load();
     return () => { ++latestRequest.current; };
   }, [load]);
+  const template = selected.startsWith("template:") ? data?.templates[Number(selected.split(":")[1])] : undefined;
+  const [saved, setSaved] = useState("");
   const payload = selected.startsWith("template:") ? data?.templates[Number(selected.split(":")[1])]?.payload : data?.deliveries.find(item => item.id === selected)?.payload;
   // Use the identical local asset before deployment; outbound messages retain the public HTTPS URL.
   const previewLogoUrl = `${window.location.origin}${EMAIL_LOGO_PATH}`;
@@ -71,6 +73,7 @@ export default function AdminEmails({ api }: { api: (method: string, path: strin
             <tr><td className="p-3">{t("Confirmare / acceptare")}</td><td className="p-3">{t("La înscrierea cu loc confirmat sau când quizmasterul acceptă echipa de pe lista de așteptare.")}</td><td className="p-3" rowSpan={3}>{t("Căpitanului și membrilor cu cont din echipă, fiecare cu numele său. Pentru o echipă fără conturi: doar contactului din formular.")}</td></tr>
             <tr><td className="p-3">{t("Listă de așteptare")}</td><td className="p-3">{t("La înscrierea fără loc disponibil. Spune explicit că locul nu este confirmat.")}</td></tr>
             <tr><td className="p-3">{t("Memento")}</td><td className="p-3">{t("Doar echipelor confirmate, în ziua evenimentului, după 12:00 și înainte de începere, ora României.")}</td></tr>
+            <tr><td className="p-3">{t("Alertă pentru organizator")}</td><td className="p-3">{t("O dată pentru fiecare echipă nouă de pe lista de așteptare.")}</td><td className="p-3">contact@transilvaniatrivia.ro</td></tr>
             <tr><td className="p-3">{t("Resetare parolă")}</td><td className="p-3">{t("Imediat după solicitarea utilizatorului; codul expiră în 10 minute. Nu intră în coada de retrimitere.")}</td><td className="p-3">{t("Adresei contului.")}</td></tr>
             <tr><td className="p-3">{t("Cont creat cu succes")}</td><td className="p-3">{t("La crearea contului, cu detalii și acces la Echipa mea.")}</td><td className="p-3">{t("Titularului contului nou.")}</td></tr>
             <tr><td className="p-3">{t("Secret deblocat")}</td><td className="p-3">{t("După rezolvarea celor cinci jocuri într-o săptămână cu eveniment, o singură dată pe săptămână și destinatar.")}</td><td className="p-3">{t("Fiecărui membru al echipei.")}</td></tr>
@@ -85,6 +88,21 @@ export default function AdminEmails({ api }: { api: (method: string, path: strin
           {data.templates.map((item, index) => <option key={index} value={`template:${index}`}>{t(labels[item.kind] ?? item.kind)} · {t(item.audience)}</option>)}
         </select>
       </label>
+      {template && <form key={language+selected+JSON.stringify(template.raw)} className="space-y-3 rounded-xl border border-purple-700/50 p-4" onSubmit={async event => {
+        event.preventDefault();
+        const fields = Object.fromEntries(new FormData(event.currentTarget));
+        setLoading(true); setSaved("");
+        try {
+          await api("PUT", "/api/admin/emails", { ...fields, language, kind: template.kind, member: template.member });
+          await load(); setSaved(language+selected);
+        } catch (e: any) { setError(e.message); setLoading(false); }
+      }}>
+        <label className="block">{t("Subiect:")}<input className="w-full rounded-lg border border-purple-700 bg-purple-950 p-3" name="subject" maxLength={180} defaultValue={template.raw?.subject} placeholder={t("Implicit")} /></label>
+        <label className="block">{t("Mesaj introductiv")}<textarea className="w-full rounded-lg border border-purple-700 bg-purple-950 p-3" rows={3} name="message" maxLength={3000} defaultValue={template.raw?.message} placeholder={t("Implicit")} /></label>
+        <p>{t("Lasă câmpurile goale pentru a folosi textul implicit. Modificările se aplică mesajelor noi.")} {template.kind !== "password-reset" && "{name}"} {template.kind !== "password-reset" && template.kind !== "welcome" && "{team}"}</p>
+        <button disabled={loading} className="rounded-lg bg-amber-400 px-4 py-2 font-semibold text-purple-950">{t("Salvează șablonul")}</button>
+        {saved === language+selected && <p role="status">{t("Șablon salvat")}</p>}
+      </form>}
       {payload && <div className="space-y-3 rounded-xl border border-purple-700/50 p-4">
         <p className="text-amber-300 font-semibold">{selected.startsWith("template:") ? t("Exemplu de email") : t("Conținutul exact salvat pentru acest destinatar")}</p>
         <p><strong>{t("Către:")}</strong> {payload.to}</p><p><strong>{t("Subiect:")}</strong> {payload.subject}</p>

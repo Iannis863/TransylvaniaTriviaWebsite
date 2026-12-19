@@ -47,7 +47,7 @@ export default function CustomEvent() {
   useEffect(() => {
     if (event) document.title = `${event.title} — Transilvania Trivia`;
     return () => {
-      document.title = getLanguage() === "ro" ? "Transilvania Trivia — Quiz săptămânal la Insomnia" : "Transilvania Trivia — Weekly quiz at Insomnia";
+      document.title = getLanguage() === "ro" ? "Transilvania Trivia — Quiz săptămânal" : "Transilvania Trivia — Weekly quiz";
     };
   }, [event?.title, language]);
 
@@ -133,6 +133,7 @@ export default function CustomEvent() {
 
     <RegisteredTeamsGrid
       teams={data.teams}
+      waitlistOnly={data.isFull}
       maxTeams={currentEvent.maxTeams}
       editionLabel={currentEvent.name}
       customEvent

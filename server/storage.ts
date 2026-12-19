@@ -6,9 +6,8 @@ import {
   type Team, type InsertTeam,
   type Registration, type InsertRegistration, 
   type WeeklyPuzzleProgress, type InsertPuzzleProgress,
-  type ThemeSuggestion, type InsertThemeSuggestion,
   type PasswordResetCode,
-  users, teams, registrations, weeklyPuzzleProgress, themeSuggestions, passwordResetCodes, adminCredentials, leaderboardIdentities, leaderboardSeasons, customEvents
+  users, teams, registrations, weeklyPuzzleProgress, passwordResetCodes, adminCredentials, leaderboardIdentities, leaderboardSeasons, customEvents
 } from "../shared/schema.js";
 import { getCurrentOrNextEdition } from "../shared/schedule.js";
 import { db, pool } from "./db.js";
@@ -54,11 +53,15 @@ export interface IStorage {
   getTeamMembers(teamId: string): Promise<User[]>;
   getAllTeams(): Promise<Team[]>;
 
-  withEditionMutation<T>(editionId: string, operation: (source: IStorage) => Promise<T>): Promise<T>;
+  withEditionMutation<T>(editionId: string | string[], operation: (source: IStorage) => Promise<T>): Promise<T>;
   getRegistration(id: string): Promise<Registration | undefined>;
   confirmRegistration(id: string): Promise<Registration | undefined>;
   approveRegistration(id: string): Promise<Registration | undefined>;
   markWaitlistQueued(id: string): Promise<void>;
+  readHomeContent(): Promise<{ calendar?: import("./calendar.js").Calendar; website?: import("../shared/website.js").Website }>;
+  deleteContent(key: string): Promise<void>;
+  readContent<T>(key: string): Promise<T | undefined>;
+  writeContent(key: string, value: unknown): Promise<void>;
   getEditionClue(editionId: string): Promise<string | undefined>;
   getEditionClues(): Promise<Map<string, string>>;
   setEditionClue(editionId: string, clue: string): Promise<void>;
@@ -75,18 +78,14 @@ export interface IStorage {
   savePuzzleProgress(progress: InsertPuzzleProgress): Promise<WeeklyPuzzleProgress>;
   resetPuzzleProgress(teamId: string, editionId: string): Promise<void>;
 
-  // Theme Suggestions
-  getThemeSuggestions(editionId?: string): Promise<ThemeSuggestion[]>;
-  createThemeSuggestion(suggestion: InsertThemeSuggestion): Promise<ThemeSuggestion>;
-  updateThemeSuggestionStatus(id: string, status: "APPROVED" | "REJECTED"): Promise<ThemeSuggestion | undefined>;
-  deleteThemeSuggestion(id: string): Promise<boolean>;
-
   // ── Admin Operations ──────────────────────────────────────────────────────
   updateRegistration(id: string, data: Partial<Pick<Registration, "teamName" | "captainName" | "memberCount" | "email" | "phoneNumber">>): Promise<Registration | undefined>;
   updateTeam(id: string, data: Partial<Pick<Team, "name" | "tagline" | "score" | "leaderId">>): Promise<Team | undefined>;
   deleteTeam(id: string): Promise<boolean>;
   getEditionCapacityOverride(editionId: string): Promise<number | undefined>;
   getEditionCapacityOverrides(): Promise<Map<string, number>>;
+  getConfirmedCounts(editionIds: string[]): Promise<Map<string, number>>;
+  setEditionCapacityOverrides(values: Map<string, number>): Promise<void>;
   setEditionCapacityOverride(editionId: string, maxTeams: number): Promise<void>;
 
   // ── Password Reset Codes ──────────────────────────────────────────────────
@@ -125,7 +124,13 @@ export class MemStorage implements IStorage {
   private teams: Map<string, Team> = new Map();
   private registrations: Map<string, Registration> = new Map();
   private puzzleProgress: Map<string, WeeklyPuzzleProgress> = new Map();
-  private themeSuggestions: Map<string, ThemeSuggestion> = new Map();
+  private content = new Map<string, unknown>();
+  async readHomeContent() {
+    return { calendar: await this.readContent<import("./calendar.js").Calendar>("calendar"), website: await this.readContent<import("../shared/website.js").Website>("website") };
+  }
+  async deleteContent(key: string) { this.content.delete(key); }
+  async readContent<T>(key: string) { return structuredClone(this.content.get(key)) as T | undefined; }
+  async writeContent(key: string, value: unknown) { this.content.set(key, structuredClone(value)); }
   private editionClues = new Map<string, string>();
   private bookingMutation: Promise<unknown> = Promise.resolve();
   private editionCapacityOverrides: Map<string, number> = new Map();
@@ -435,7 +440,7 @@ export class MemStorage implements IStorage {
     return newReg;
   }
 
-  async withEditionMutation<T>(_editionId: string, operation: (source: IStorage) => Promise<T>): Promise<T> {
+  async withEditionMutation<T>(_editionId: string | string[], operation: (source: IStorage) => Promise<T>): Promise<T> {
     const result = this.bookingMutation.then(() => operation(this));
     this.bookingMutation = result.catch(() => undefined);
     return result;
@@ -518,42 +523,6 @@ export class MemStorage implements IStorage {
     return newRecord;
   }
 
-  async getThemeSuggestions(editionId?: string): Promise<ThemeSuggestion[]> {
-    const all = Array.from(this.themeSuggestions.values());
-    if (!editionId) return all;
-    return all.filter((t) => t.editionId === editionId);
-  }
-
-  async createThemeSuggestion(suggestion: InsertThemeSuggestion): Promise<ThemeSuggestion> {
-    const id = randomUUID();
-    const record: ThemeSuggestion = {
-      id,
-      teamId: suggestion.teamId || null,
-      editionId: suggestion.editionId || null,
-      themeName: suggestion.themeName,
-      description: suggestion.description || null,
-      popularityScore: suggestion.popularityScore || 0,
-      status: suggestion.status || "PENDING",
-      proposedBy: suggestion.proposedBy,
-      createdAt: new Date(),
-    };
-    this.themeSuggestions.set(id, record);
-    return record;
-  }
-
-  async updateThemeSuggestionStatus(id: string, status: "APPROVED" | "REJECTED"): Promise<ThemeSuggestion | undefined> {
-    const suggestion = this.themeSuggestions.get(id);
-    if (!suggestion) return undefined;
-    
-    const updated = { ...suggestion, status };
-    this.themeSuggestions.set(id, updated);
-    return updated;
-  }
-
-  async deleteThemeSuggestion(id: string): Promise<boolean> {
-    return this.themeSuggestions.delete(id);
-  }
-
   // ── Admin Operations ───────────────────────────────────────────────────────
 
   async updateRegistration(id: string, data: Partial<Pick<Registration, "teamName" | "captainName" | "memberCount" | "email" | "phoneNumber">>): Promise<Registration | undefined> {
@@ -583,7 +552,6 @@ export class MemStorage implements IStorage {
       if (reg.teamId === id) this.registrations.delete(rid);
     });
     this.puzzleProgress.forEach((progress, key) => { if (progress.teamId === id) this.puzzleProgress.delete(key); });
-    this.themeSuggestions.forEach(suggestion => { if (suggestion.teamId === id) suggestion.teamId = null; });
     return this.teams.delete(id);
   }
 
@@ -592,6 +560,19 @@ export class MemStorage implements IStorage {
   }
 
   async getEditionCapacityOverrides() { return new Map(this.editionCapacityOverrides); }
+
+  async getConfirmedCounts(editionIds: string[]) {
+    const ids = new Set(editionIds);
+    const counts = new Map<string, number>();
+    for (const reg of this.registrations.values()) {
+      if (reg.status === "CONFIRMED" && ids.has(reg.editionId)) counts.set(reg.editionId, (counts.get(reg.editionId) ?? 0) + 1);
+    }
+    return counts;
+  }
+
+  async setEditionCapacityOverrides(values: Map<string, number>) {
+    for (const [id, value] of values) this.editionCapacityOverrides.set(id, value);
+  }
 
   async setEditionCapacityOverride(editionId: string, maxTeams: number): Promise<void> {
     this.editionCapacityOverrides.set(editionId, maxTeams);
@@ -812,9 +793,15 @@ export class DatabaseStorage implements IStorage {
     return result;
   }
 
-  async withEditionMutation<T>(editionId: string, operation: (source: IStorage) => Promise<T>): Promise<T> {
+  async withEditionMutation<T>(editionId: string | string[], operation: (source: IStorage) => Promise<T>): Promise<T> {
     return this.database.transaction(async (tx: any) => {
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${editionId}))`);
+      if (Array.isArray(editionId)) {
+        // A season edit must not race any bookings in the affected editions.
+        if (editionId.length) await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(id))
+          FROM unnest(ARRAY[${sql.join(editionId.map(id => sql`${id}`), sql`, `)}]::text[]) AS ids(id) ORDER BY id`);
+      } else {
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${editionId}))`);
+      }
       return operation(new DatabaseStorage(tx));
     });
   }
@@ -832,6 +819,20 @@ export class DatabaseStorage implements IStorage {
   }
   async markWaitlistQueued(id: string) {
     await this.database.update(registrations).set({ waitlistQueued: true }).where(eq(registrations.id, id));
+  }
+  async readHomeContent() {
+    const result = await this.database.execute(sql`SELECT key, value FROM app_runtime_settings WHERE key IN ('content:calendar', 'content:website')`);
+    return Object.fromEntries(result.rows.map((row: { key: string; value: string }) => [row.key.slice(8), JSON.parse(row.value)]));
+  }
+  async deleteContent(key: string) {
+    await this.database.execute(sql`DELETE FROM app_runtime_settings WHERE key = ${"content:" + key}`);
+  }
+  async readContent<T>(key: string): Promise<T | undefined> {
+    const result = await this.database.execute(sql`SELECT value FROM app_runtime_settings WHERE key = ${"content:" + key}`);
+    return result.rows.length ? JSON.parse(String(result.rows[0].value)) : undefined;
+  }
+  async writeContent(key: string, value: unknown) {
+    await this.database.execute(sql`INSERT INTO app_runtime_settings (key, value) VALUES (${"content:" + key}, ${JSON.stringify(value)}) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`);
   }
   async getEditionClue(id: string): Promise<string | undefined> {
     const result = await this.database.execute(sql`SELECT clue FROM app_edition_clues WHERE edition_id = ${id}`);
@@ -898,27 +899,6 @@ export class DatabaseStorage implements IStorage {
     );
   }
 
-  async getThemeSuggestions(editionId?: string): Promise<ThemeSuggestion[]> {
-    if (editionId) {
-      return await this.database.select().from(themeSuggestions).where(eq(themeSuggestions.editionId, editionId));
-    }
-    return await this.database.select().from(themeSuggestions);
-  }
-
-  async createThemeSuggestion(suggestion: InsertThemeSuggestion): Promise<ThemeSuggestion> {
-    const [result] = await this.database.insert(themeSuggestions).values(suggestion).returning();
-    return result;
-  }
-
-  async updateThemeSuggestionStatus(id: string, status: "APPROVED" | "REJECTED"): Promise<ThemeSuggestion | undefined> {
-    const [result] = await this.database.update(themeSuggestions).set({ status }).where(eq(themeSuggestions.id, id)).returning();
-    return result;
-  }
-  async deleteThemeSuggestion(id: string): Promise<boolean> {
-    const [result] = await this.database.delete(themeSuggestions).where(eq(themeSuggestions.id, id)).returning();
-    return !!result;
-  }
-
   // ── Admin Operations ───────────────────────────────────────────────────────
 
   async updateRegistration(id: string, data: Partial<Pick<Registration, "teamName" | "captainName" | "memberCount" | "email" | "phoneNumber">>): Promise<Registration | undefined> {
@@ -941,6 +921,20 @@ export class DatabaseStorage implements IStorage {
   async getEditionCapacityOverride(editionId: string): Promise<number | undefined> {
     const result = await this.database.execute(sql`SELECT max_teams FROM app_edition_capacity WHERE edition_id = ${editionId}`);
     return result.rows[0]?.max_teams;
+  }
+
+  async getConfirmedCounts(editionIds: string[]): Promise<Map<string, number>> {
+    if (!editionIds.length) return new Map();
+    const result = await this.database.execute(sql`SELECT edition_id, count(*)::int AS confirmed FROM app_registrations
+      WHERE status = 'CONFIRMED' AND edition_id IN (${sql.join(editionIds.map(id => sql`${id}`), sql`, `)}) GROUP BY edition_id`);
+    return new Map(result.rows.map((row: { edition_id: string; confirmed: number }) => [row.edition_id, row.confirmed]));
+  }
+
+  async setEditionCapacityOverrides(values: Map<string, number>) {
+    if (!values.size) return;
+    const rows = Array.from(values, ([id, max]) => sql`(${id}, ${max})`);
+    await this.database.execute(sql`INSERT INTO app_edition_capacity (edition_id, max_teams) VALUES ${sql.join(rows, sql`, `)}
+      ON CONFLICT (edition_id) DO UPDATE SET max_teams = EXCLUDED.max_teams`);
   }
 
   async getEditionCapacityOverrides(): Promise<Map<string, number>> {

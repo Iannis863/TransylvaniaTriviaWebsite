@@ -56,7 +56,7 @@ export default function WordleGame({ weeklyData, onSolve, isAlreadySolved = fals
       return;
     }
 
-    if (!(getLanguage() === "en" ? ENGLISH_WORDS : VALID_WORDS).includes(currentGuess)) {
+    if (currentGuess !== TARGET_WORD && !(getLanguage() === "en" ? ENGLISH_WORDS : VALID_WORDS).includes(currentGuess)) {
       triggerInvalidShake(t("Cuvânt invalid"), t("Acest cuvânt nu există în dicționarul nostru."));
       return;
     }

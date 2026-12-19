@@ -1,6 +1,6 @@
 import { useLeaderboard } from "@/lib/leaderboard";
 import { t, locale } from "@/lib/i18n";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
@@ -31,7 +31,12 @@ export default function TeamDashboard() {
   const standing = leaderboard.data?.rows.find(row => row.teamId === team?.id);
   const { toast } = useToast();
   const [copied, setCopied] = useState(false);
-  const [isAuthOpen, setIsAuthOpen] = useState(false);
+  const [isAuthOpen, setIsAuthOpen] = useState(() => !user && !!sessionStorage.getItem("pending_join_code"));
+  useEffect(() => {
+    const open = () => setIsAuthOpen(true);
+    window.addEventListener("open-auth-modal", open);
+    return () => window.removeEventListener("open-auth-modal", open);
+  }, []);
   const [confirmDialog, setConfirmDialog] = useState<{
     isOpen: boolean;
     action: (() => void) | null;
@@ -55,7 +60,7 @@ export default function TeamDashboard() {
 
   const copyShareLink = async () => {
     if (team?.inviteCode) {
-      const link = `${window.location.origin}/?join=${team.inviteCode}`;
+      const link = `${window.location.origin}/echipa?join=${team.inviteCode}`;
       try {
         await navigator.clipboard.writeText(link);
       } catch {
@@ -232,7 +237,7 @@ export default function TeamDashboard() {
                   <div className="text-[10px] text-purple-300 uppercase tracking-wider font-bold">{t("Punctajul echipei")}</div>
                   <div className="text-base font-bold text-emerald-300 mt-0.5 font-mono">
                     {standing ? (standing.total / 100).toLocaleString(locale(), { maximumFractionDigits: 2 }) : "—"}  {t("Puncte")} </div>
-                  <a href="#leaderboard" className="text-xs text-purple-300 font-medium underline underline-offset-2">{t("General · toate sezoanele")}</a>
+                  <a href="/#leaderboard" className="text-xs text-purple-300 font-medium underline underline-offset-2">{t("General · toate sezoanele")}</a>
                 </div>
               </div>
 

@@ -28,6 +28,10 @@ function paddedLogo(targetBytes: number): Buffer {
   return Buffer.concat([partnerLogo.subarray(0, partnerLogo.length - 12), chunk, partnerLogo.subarray(partnerLogo.length - 12)]);
 }
 
+test("custom events cannot replace the team page or its legacy URL", () => {
+  for (const slug of ["echipa", "team"]) assert.equal(customEventInputSchema.safeParse({ ...input(), slug }).success, false);
+});
+
 test("custom prizes and collaboration default safely, preserve omitted edits and require a name and valid PNG", async t => {
   t.mock.timers.enable({ apis: ["Date"], now: initialTime });
   const source = new MemStorage();
@@ -97,7 +101,7 @@ test("collaboration API protects logo bytes, preserves toggles, handles replacem
   assert.equal((await request(endpoint + "/collaborator-logo", "GET", undefined, admin)).body.dataUrl, null);
 });
 
-test("custom capacity is fixed, atomic, unlimited by the weekly 15 ceiling, and isolated from editions", async t => {
+test("custom capacity only grows on approval or edit and stays isolated from weekly editions", async t => {
   t.mock.timers.enable({ apis: ["Date"], now: initialTime });
   const source = new MemStorage();
   const event = await saveCustomEvent(source, input({ maxTeams: 10 }));
@@ -108,13 +112,14 @@ test("custom capacity is fixed, atomic, unlimited by the weekly 15 ceiling, and 
   assert.equal((await source.getCustomEvent(event.id))?.maxTeams, 10);
   assert.equal(await source.getEditionCapacityOverride(key), undefined);
   assert.ok(registrations.every(item => item.eventDate?.toISOString() === event.eventDate.toISOString()));
-  await assert.rejects(source.approveRegistration(registrations[10].id), /CUSTOM_EVENT_FULL/);
+  await source.approveRegistration(registrations[10].id);
+  assert.equal((await source.getCustomEvent(event.id))?.maxTeams, 11);
   await assert.rejects(saveCustomEvent(source, input({ maxTeams: 9 }), event.id), /Capacitatea/);
   await saveCustomEvent(source, input({ maxTeams: 16 }), event.id);
-  assert.equal((await source.getRegistrations(key)).filter(item => item.status === "CONFIRMED").length, 10, "Increasing capacity requires explicit waitlist approval");
-  await Promise.all(registrations.filter(item => item.status === "WAITLISTED").map(item => source.approveRegistration(item.id).catch(error => error.message)));
-  assert.equal((await source.getRegistrations(key)).filter(item => item.status === "CONFIRMED").length, 16);
-  assert.equal((await source.getCustomEvent(event.id))?.maxTeams, 16);
+  assert.equal((await source.getRegistrations(key)).filter(item => item.status === "CONFIRMED").length, 11, "Increasing capacity requires explicit waitlist approval");
+  await Promise.all(registrations.filter(item => item.status === "WAITLISTED").map(item => source.approveRegistration(item.id)));
+  assert.equal((await source.getRegistrations(key)).filter(item => item.status === "CONFIRMED").length, 20);
+  assert.equal((await source.getCustomEvent(event.id))?.maxTeams, 20);
   await assert.rejects(source.createRegistrationWithinCapacity(signup(key, "  TEAM 0  "), 10), /DUPLICATE/);
   const otherEvent = await saveCustomEvent(source, input({ slug: "christmas" }));
   assert.equal((await source.createRegistrationWithinCapacity(signup(customEventRegistrationKey(otherEvent.id), "Team 0"), 10)).status, "CONFIRMED");
@@ -227,8 +232,6 @@ test("custom APIs enforce authorization, publication/privacy, fixed approval cap
   assert.equal(publicPage.body.teams.length, 1); assert.ok(!JSON.stringify(publicPage.body).includes("ana@example.com"));
   assert.equal((await request("/api/registrations", "POST", signup(key, "Bypass"))).status, 400);
   assert.equal((await request(`/api/admin/registrations/${waiting.body.id}/approve`, "POST", {})).status, 401);
-  assert.equal((await request(`/api/admin/registrations/${waiting.body.id}/approve`, "POST", {}, admin)).status, 409);
-  assert.equal((await request(`/api/admin/custom-events/${id}`, "PATCH", input({ maxTeams: 2 }), admin)).status, 200);
   assert.equal((await request(`/api/admin/registrations/${waiting.body.id}/approve`, "POST", {}, admin)).status, 200);
   assert.equal((await request(`/api/admin/custom-events/${id}`, "PATCH", input({ maxTeams: 1 }), admin)).status, 409);
   assert.equal((await request(`/api/admin/registrations/${waiting.body.id}`, "PATCH", { teamName: "First" }, admin)).status, 409);
@@ -265,4 +268,26 @@ test("custom APIs enforce authorization, publication/privacy, fixed approval cap
   const owned = await request("/api/admin/custom-events", "GET", undefined, admin);
   const ownedEvent = owned.body.find((item: { id: string }) => item.id === id);
   assert.equal(ownedEvent.registrations.length, 3); assert.ok(ownedEvent.registrations.some((item: any) => item.email === "captain@custom.example"));
+});
+
+test("special-event organizer alerts follow a pending date change and are sent once per waiting team", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: initialTime });
+  const source = new MemStorage();
+  const event = await saveCustomEvent(source, input({ maxTeams: 1 }));
+  const key = customEventRegistrationKey(event.id);
+  await source.createRegistrationWithinCapacity(signup(key, "First"), 1);
+  const waiting = await source.createRegistrationWithinCapacity(signup(key, "Second & Third"), 1);
+  const sent: EmailPayload[] = [];
+  const service = new NotificationService(source, async payload => { sent.push(payload); return { success: true }; }, null);
+  await service.queue(waiting, "waitlist");
+  for (const day of [26, 27]) {
+    await saveCustomEvent(source, input({ maxTeams: 1, eventDate: `2026-12-${day}T08:00:00Z` }), event.id);
+    await service.refreshCustomEvent(event.id);
+    await service.deliver(waiting.id);
+  }
+  const alerts = sent.filter(message => message.to === "contact@transilvaniatrivia.ro");
+  assert.equal(alerts.length, 1);
+  assert.match(alerts[0].text, /Hermes.*26/);
+  assert.match(alerts[0].html, /Second &amp; Third/);
+  assert.equal(sent.filter(message => message.to === "ana@example.com").length, 2);
 });
