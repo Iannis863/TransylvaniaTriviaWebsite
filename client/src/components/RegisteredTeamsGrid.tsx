@@ -1,5 +1,5 @@
-import { locale } from "@/lib/i18n";
-import { t } from "@/lib/i18n";
+import type { WaitingTeam } from "@shared/booking";
+import { locale, t } from "@/lib/i18n";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { Users, Crown, ShieldCheck, Flame } from "lucide-react";
@@ -15,6 +15,7 @@ export interface RegisteredTeamItem {
 
 export interface RegisteredTeamsGridProps {
   teams: RegisteredTeamItem[];
+  waitingTeams?: WaitingTeam[];
   maxTeams: number;
   editionLabel: string;
   onRefresh?: () => void;
@@ -26,6 +27,7 @@ export interface RegisteredTeamsGridProps {
 
 export default function RegisteredTeamsGrid({
   teams,
+  waitingTeams = [],
   maxTeams,
   waitlistOnly,
   editionLabel,
@@ -65,7 +67,7 @@ export default function RegisteredTeamsGrid({
                 <Progress value={percentageOccupied} className="h-2.5 bg-purple-950 border border-purple-800" />
                 <div className="text-[11px] text-purple-400/80 mt-1">
                   {waitlistOnly && teams.length < maxTeams
-                    ? t("Locurile libere sunt rezervate echipelor în așteptare.")
+                    ? t("Înscrierile sunt pe lista de așteptare.")
                     : maxTeams - teams.length > 0
                     ? t("Mai sunt {0} mese disponibile", [maxTeams - teams.length])
                     : t("Toate locurile au fost epuizate!")}
@@ -84,7 +86,7 @@ export default function RegisteredTeamsGrid({
         {teams.length === 0 && isLoading ? <p role="status" className="py-12 text-center text-purple-200">{t("Se încarcă…")}</p> : teams.length === 0 && !hasError ? (
           <div className="text-center py-12 p-6 rounded-2xl bg-purple-950/20 border border-purple-800/40">
             <Users className="w-10 h-10 text-purple-500/50 mx-auto mb-2" />
-            <p className="text-sm text-purple-300/70">{t("Încă nu s-a înregistrat nicio echipă.")}</p>
+            <p className="text-sm text-purple-300/70">{t("Nicio echipă confirmată încă.")}</p>
           </div>
         ) : teams.length > 0 ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -128,6 +130,20 @@ export default function RegisteredTeamsGrid({
           </div>
         ) : null}
 
+        {waitingTeams.length > 0 && <div className="mt-6 rounded-3xl border border-amber-400/30 bg-amber-500/5 p-4 sm:p-6">
+          <div className="flex items-center gap-3">
+            <h4 className="text-xl tracking-wider text-amber-300">{t("LISTA DE AȘTEPTARE")}</h4>
+            <Badge className="bg-amber-400/15 text-amber-200">{waitingTeams.length}</Badge>
+          </div>
+          <p className="mt-1 text-xs text-amber-100/70">{t("Ordinea este cronologică. Poziția nu garantează un loc.")}</p>
+          <ol className="mt-3 divide-y divide-amber-400/15">
+            {waitingTeams.map(({ teamName, memberCount }, index) => <li key={index} className="flex items-center gap-3 py-2.5 text-sm">
+              <span className="font-mono text-amber-300">#{index + 1}</span>
+              <span className="min-w-0 flex-1 break-words font-medium text-white">{teamName}</span>
+              <span className="shrink-0 text-xs text-purple-200">{memberCount} {memberCount === 1 ? t("jucător") : t("jucători")}</span>
+            </li>)}
+          </ol>
+        </div>}
       </div>
     </section>
   );

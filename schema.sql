@@ -226,3 +226,32 @@ ALTER TABLE app_custom_events ADD COLUMN IF NOT EXISTS collaborator_logo_data TE
 -- Revisioned custom-event scopes allow a rescheduled event to notify its teams again.
 -- The scope/kind/email unique index above still prevents duplicate deliveries.
 ALTER TABLE app_email_deliveries DROP CONSTRAINT IF EXISTS app_email_deliveries_registration_id_kind_email_key;
+
+-- Keep old guest/account responses intact, including any collisions by name.
+-- database-init copies the earliest valid answer per name under the schema lock.
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM information_schema.columns
+               WHERE table_schema = current_schema() AND table_name = 'app_team_acquisitions'
+                 AND column_name = 'guest_key') THEN
+        ALTER TABLE app_team_acquisitions RENAME TO app_team_acquisitions_legacy;
+    END IF;
+END $$;
+
+-- Snapshot references survive registration deletion. Only completed answers are stored.
+CREATE TABLE IF NOT EXISTS app_team_acquisitions (
+    registration_id VARCHAR CONSTRAINT acquisition_registration_pk PRIMARY KEY,
+    edition_id VARCHAR NOT NULL,
+    team_name TEXT NOT NULL,
+    normalized_name TEXT NOT NULL UNIQUE CHECK (length(normalized_name) > 0),
+    source TEXT NOT NULL,
+    referrer TEXT CHECK (referrer IS NULL OR (source = 'team' AND length(referrer) BETWEEN 1 AND 100)),
+    answered_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Extend the existing source check without rewriting historical answers.
+ALTER TABLE app_team_acquisitions DROP CONSTRAINT IF EXISTS app_team_acquisitions_source_check;
+ALTER TABLE app_team_acquisitions ADD CONSTRAINT app_team_acquisitions_source_check
+    CHECK (source IN ('instagram','tiktok','facebook','youtube','friends','team','posters','venue','google','other','university'));
+ALTER TABLE app_team_acquisitions ADD COLUMN IF NOT EXISTS source_details TEXT
+    CHECK (source_details IS NULL OR (source = 'other' AND length(source_details) <= 200 AND length(trim(source_details)) > 0));

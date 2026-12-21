@@ -40,7 +40,7 @@ test("long venue names, copy and prizes wrap within a narrow phone", async ({ pa
   await page.goto("/");
   await expect(page.locator("#hero h1")).toHaveText("X".repeat(100));
   await expect(page.locator("#prizes")).toContainText("H".repeat(120));
-  await expect(page.locator("#registration")).toContainText("N".repeat(100));
+  await expect(page.locator("#registration")).toContainText("Formular de înscriere");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   await expect(page.locator("#hero")).toContainText("N".repeat(100));
   await expect(page.locator("#hero")).not.toContainText("Z".repeat(320));
@@ -69,7 +69,7 @@ test("venue presets, artwork, bilingual copy and prizes publish independently an
   const home = await context.newPage();
   await home.goto("/");
   await expect(home.locator("h1")).toHaveText(/INSOMNIA/i);
-  await expect(home.locator("#registration")).toContainText("Insomnia");
+  await expect(home.locator("#hero")).toContainText("Insomnia");
   await expect(home.locator("footer")).toContainText("Universității");
   await venue.getByRole("button", { name: "Configurația anterioară" }).click();
   await venue.getByRole("button", { name: "Activează" }).click();
@@ -105,7 +105,7 @@ test("venue presets, artwork, bilingual copy and prizes publish independently an
     await expect.poll(() => image.evaluate(node => (node as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
   }
   await expect(home.locator("footer")).toContainText("CinCin • Str. Observatorului 32–34");
-  await expect(home.locator("#registration")).toContainText("la CinCin");
+  await expect(home.locator("#hero")).toContainText("CinCin");
   await expect(home.locator("#hero")).not.toContainText("QUIZ SĂPTĂMÂNAL LA CINCIN");
   await expect(home.locator("#prizes")).toContainText("la CinCin!");
   await expect(home.locator("#prizes h3").last()).toHaveText("CINCIN");

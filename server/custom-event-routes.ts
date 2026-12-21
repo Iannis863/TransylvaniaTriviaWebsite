@@ -1,3 +1,5 @@
+import { publicWaitingList } from "./booking.js";
+import { confirmationContext } from "./acquisition.js";
 import type { Express, RequestHandler, Response } from "express";
 import { ZodError } from "zod";
 import { fromZodError } from "zod-validation-error";
@@ -51,7 +53,7 @@ export function registerCustomEventRoutes(app: Express, checkAuth: RequestHandle
         .sort((a, b) => a.registeredAt.getTime() - b.registeredAt.getTime() || a.id.localeCompare(b.id));
       const waiting = registrations.filter(item => item.status === "WAITLISTED").length;
       res.set("Cache-Control", "no-store");
-      res.json({ event: customEventView(event), confirmedCount: confirmed.length, waitlistCount: waiting,
+      res.json({ event: customEventView(event), confirmedCount: confirmed.length, waitlistCount: waiting, waitingTeams: publicWaitingList(registrations),
         isFull: confirmed.length >= event.maxTeams || waiting > 0,
         registrationClosed: !event.registrationOpen || event.eventDate <= new Date(),
         teams: confirmed.map(({ id, teamName, captainName, memberCount, teamId, registeredAt }) => ({ id, teamName, captainName, memberCount, teamId, registeredAt: registeredAt.toISOString() })) });
@@ -88,7 +90,7 @@ export function registerCustomEventRoutes(app: Express, checkAuth: RequestHandle
         if (await notifications.reminderComplete(registration.id)) await storage.markReminderSent(registration.id);
         emailStatus = result.failed === 0 && result.sent > 0 ? "sent" : "pending";
       } catch (error) { console.error("Custom event notification failed", error); }
-      res.status(201).json({ ...registration, emailStatus });
+      res.status(201).json({ ...registration, emailStatus, ...await confirmationContext(registration) });
     } catch (error) { eventError(error, res); }
   });
   app.get("/api/admin/custom-events", checkAuth, async (_req, res) => {

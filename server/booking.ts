@@ -53,3 +53,10 @@ export async function approveTeam(source: IStorage, id: string): Promise<Registr
   if (!event) await source.setEditionCapacityOverride(registration.editionId, expandedCapacity(confirmed + 1, previous, policy));
   return result;
 }
+
+// Sort privately so neither timestamps nor tie-breaking IDs reach the public list.
+export function publicWaitingList(rows: Registration[]) {
+  return rows.filter(row => row.status === "WAITLISTED")
+    .sort((a, b) => +a.registeredAt - +b.registeredAt || a.id.localeCompare(b.id))
+    .map(({ teamName, memberCount }) => ({ teamName, memberCount }));
+}

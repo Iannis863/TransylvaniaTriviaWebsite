@@ -1,3 +1,5 @@
+import { publicWaitingList } from "./booking.js";
+import { confirmationContext, registerAcquisition } from "./acquisition.js";
 import { emailCopy } from "./email-copy.js";
 import { registerWebsite, publishedSite } from "./website.js";
 import { defaultWebsite } from "../shared/website.js";
@@ -57,6 +59,7 @@ export async function registerRoutes(
   app.use("/api/teams", requireUser);
   app.use("/api/games", requireUser);
   app.use("/api/auth/me", requireUser);
+  registerAcquisition(app, checkAuth);
   registerCalendar(app, checkAuth);
   registerWebsite(app, checkAuth);
   registerContent(app, checkAuth);
@@ -97,6 +100,7 @@ export async function registerRoutes(
         registeredCount: registeredTeams.length,
         maxTeams: capacity,
         isFull: registeredTeams.length >= capacity || allRegistrations.some(r => r.status === "WAITLISTED"),
+        waitingTeams: publicWaitingList(allRegistrations),
         waitlistCount: allRegistrations.filter(r => r.status === "WAITLISTED").length,
       });
     } catch (error) {
@@ -173,6 +177,7 @@ export async function registerRoutes(
         editionId,
         count: publicList.length,
         teams: publicList,
+        waitingTeams: publicWaitingList(registeredList),
       });
     } catch (error) {
       if (error instanceof ZodError) return res.status(400).json({ message: fromZodError(error).message });
@@ -229,7 +234,7 @@ export async function registerRoutes(
         console.error("Failed to queue/send confirmation:", emailErr);
       }
       
-      res.status(201).json({ ...registration, emailStatus });
+      res.status(201).json({ ...registration, emailStatus, ...await confirmationContext(registration) });
     } catch (error) {
       if (error instanceof ZodError) return res.status(400).json({ message: fromZodError(error).message });
       if (error instanceof TeamError) return res.status(error.status).json({ message: error.message });
@@ -752,7 +757,7 @@ export async function registerRoutes(
     try {
       const teamId = res.locals.user.teamId;
       const registrations = (await storage.getRegistrations()).filter(r => r.teamId && r.teamId === teamId);
-      res.json(registrations.map(({ id, editionId, status, eventDate, registeredAt }) => ({ id, editionId, status, eventDate, registeredAt })));
+      res.json(registrations.map(({ id, editionId, status, memberCount, eventDate, registeredAt }) => ({ id, editionId, status, memberCount, eventDate, registeredAt })));
     } catch { res.status(500).json({ message: "Înscrierile nu au putut fi încărcate." }); }
   });
 

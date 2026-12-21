@@ -283,3 +283,16 @@ export const leaderboardSeasons = pgTable("app_leaderboard_seasons", {
   data: jsonb("data").$type<import("./leaderboard.js").LeaderboardSeasonData>().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
+
+// A registration may be removed by the organiser. Keep its original attribution.
+export const teamAcquisitions = pgTable("app_team_acquisitions", {
+  registrationId: varchar("registration_id").primaryKey(),
+  editionId: varchar("edition_id").notNull(),
+  normalizedName: text("normalized_name").notNull().unique(),
+  teamName: text("team_name").notNull(),
+  source: text("source").$type<import("./acquisition.js").Source>().notNull(),
+  referrer: text("referrer"),
+  sourceDetails: text("source_details"),
+  answeredAt: timestamp("answered_at", { withTimezone: true }).notNull().defaultNow(),
+});
+export type Acquisition = typeof teamAcquisitions.$inferSelect;

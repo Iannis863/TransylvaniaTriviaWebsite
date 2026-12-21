@@ -1,3 +1,4 @@
+import { reservationLabels } from "@shared/booking";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Calendar, Check, ChevronDown, ChevronUp, Copy, Edit2, ExternalLink, Plus, Trash2 } from "lucide-react";
@@ -234,7 +235,7 @@ export default function AdminCustomEvents({ api }: { api: AdminApi }) {
               </tr></thead><tbody>{event.registrations.slice().sort((a, b) => Number(b.status === "WAITLISTED") - Number(a.status === "WAITLISTED") || a.registeredAt.localeCompare(b.registeredAt)).map(registration => <tr key={registration.id} className="border-t border-purple-800/20">
                 <td className="max-w-48 break-words px-3 py-3 font-medium text-white">{registration.teamName}</td><td className="px-3 py-3 text-purple-200">{registration.captainName}</td>
                 <td className="px-3 py-3 text-xs text-purple-300"><span className="block">{registration.email}</span>{registration.phoneNumber && <span>{registration.phoneNumber}</span>}</td>
-                <td className="px-3 py-3 text-purple-200">{registration.memberCount}</td><td className="whitespace-nowrap px-3 py-3 text-xs"><span className={registration.status === "WAITLISTED" ? "text-amber-300" : "text-emerald-300"}>{registration.status === "WAITLISTED" ? t("În așteptare") : t("Acceptată")}</span><time className="mt-1 block text-purple-400">{new Date(registration.registeredAt).toLocaleString(locale(), { timeZone: "Europe/Bucharest" })}</time></td>
+                <td className="px-3 py-3 text-purple-200">{registration.memberCount}</td><td className="whitespace-nowrap px-3 py-3 text-xs"><span className={registration.status === "WAITLISTED" ? "text-amber-300" : "text-emerald-300"}>{t(reservationLabels[registration.status])}</span><time className="mt-1 block text-purple-400">{new Date(registration.registeredAt).toLocaleString(locale(), { timeZone: "Europe/Bucharest" })}</time></td>
                 <td className="px-3 py-3"><div className="flex items-center justify-end gap-2">
                   {registration.status === "WAITLISTED" && <button onClick={() => void mutate(() => api("POST", `/api/admin/registrations/${registration.id}/approve`), "Echipa a fost acceptată.")} disabled={busy || event.confirmedCount >= 1000 || past} className="whitespace-nowrap rounded-lg bg-emerald-700 px-3 py-2 text-xs text-white disabled:opacity-40">{t("Acceptă echipa")}</button>}
                   <button onClick={() => { setFormError(""); setEditingRegistration(registration); setRegistrationDraft({ teamName: registration.teamName, captainName: registration.captainName, email: registration.email, phoneNumber: registration.phoneNumber ?? "", memberCount: registration.memberCount }); }} disabled={busy} aria-label={t("Editează înscrierea pentru {0}", [registration.teamName])} className="rounded p-2 text-purple-300 hover:text-amber-300 disabled:opacity-40"><Edit2 className="h-4 w-4" /></button>
@@ -312,7 +313,7 @@ export default function AdminCustomEvents({ api }: { api: AdminApi }) {
       event.preventDefault();
       if (!confirm) return;
       const current = confirm;
-      void mutate(() => api("DELETE", current.event ? `/api/admin/custom-events/${current.event.id}` : `/api/admin/registrations/${current.registration!.id}`), current.event ? "Eveniment șters." : "Înscriere ștearsă.", () => setConfirm(null));
+      void mutate(() => api("DELETE", current.event ? `/api/admin/custom-events/${current.event.id}` : `/api/admin/registrations/${current.registration!.id}`), current.event ? "Eveniment șters." : "Rezervarea a fost anulată.", () => setConfirm(null));
     }}>{busy ? t("Se șterge…") : t("Șterge")}</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>
   </div>;
 }

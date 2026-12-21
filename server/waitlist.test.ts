@@ -88,7 +88,7 @@ test("unsent waitlist mail is cancelled after acceptance; deleted registrations 
   assert.equal(sent.length, 1);
 });
 
-test("API keeps waitlist private, protects approvals, previews real templates, and persists edited clues", async t => {
+test("API keeps waitlist contacts private, protects approvals, previews real templates, and persists edited clues", async t => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-09-28T10:00:00Z") });
   const previousPasswordHash = await storage.getAdminPasswordHash();
   await storage.setAdminPasswordHash(await hashPassword("test-admin-password"));
@@ -113,6 +113,10 @@ test("API keeps waitlist private, protects approvals, previews real templates, a
   assert.equal(linked.status, 201); assert.equal(linked.body.status, "WAITLISTED");
   const publicTeams = await request("/api/registrations/active");
   assert.equal(publicTeams.body.count, 15);
+  assert.deepEqual(publicTeams.body.waitingTeams, [guest.body, linked.body]
+    .sort((a, b) => a.id.localeCompare(b.id))
+    .map(({ teamName, memberCount }) => ({ teamName, memberCount })));
+  assert.deepEqual((await request("/api/registrations/active?editionId=s1-e2")).body.waitingTeams, []);
   assert.ok(publicTeams.body.teams.every((r: any) => r.id !== guest.body.id && r.id !== linked.body.id && !r.email));
   assert.equal((await request("/api/teams/me/registrations")).status, 401);
   const mine = await request("/api/teams/me/registrations", "GET", undefined, session);
@@ -122,6 +126,8 @@ test("API keeps waitlist private, protects approvals, previews real templates, a
   assert.equal(accepted.status, 200); assert.equal(accepted.body.status, "CONFIRMED");
   assert.equal((await request(`/api/admin/registrations/${linked.body.id}/approve`, "POST", {}, admin)).status, 200);
   const schedule = await request("/api/schedule/current");
+  assert.deepEqual(schedule.body.waitingTeams, [{ teamName: "Guest waiting", memberCount: 4 }]);
+  assert.equal(schedule.body.teams.filter((team: { id: string }) => team.id === linked.body.id).length, 1);
   assert.equal(schedule.body.registeredCount, 16); assert.equal(schedule.body.maxTeams, 16); assert.equal(schedule.body.isFull, true);
   assert.equal((await request("/api/teams/me/registrations", "GET", undefined, session)).body[0].status, "CONFIRMED");
   const late = await request("/api/registrations", "POST", booking("Still waiting after approval"));

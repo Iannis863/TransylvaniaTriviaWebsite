@@ -118,7 +118,7 @@ test('custom page keeps authored details, books guests at fixed capacity, and cl
     expect(registration.editionId).toBe(`event:${event.id}`);
     expect(registration.status).toBe(i < 2 ? 'CONFIRMED' : 'WAITLISTED');
     expect(registration.eventDate).toBe(input.eventDate);
-    await expect(page.locator('#registration').getByText(i < 2 ? 'LOCUL VOSTRU ESTE CONFIRMAT!' : 'SUNTEȚI PE LISTA DE AȘTEPTARE', { exact: true })).toBeVisible();
+    await expect(page.locator('#registration').getByText(i < 2 ? 'Înscriere confirmată!' : 'Pe lista de așteptare', { exact: true })).toBeVisible();
     if (i < 2) await page.getByRole('button', { name: 'Înscrie O Altă Echipă', exact: true }).click();
   }
   const result = await (await page.request.get(`/api/custom-events/${input.slug}`)).json();
@@ -153,9 +153,12 @@ test('captain bookings preserve team association and draft pages stay private', 
   const team = await (await page.request.post('/__test/team', { data: { name } })).json();
   await page.goto(`/${input.slug}`);
   const response = page.waitForResponse(r => r.url().endsWith(`/api/custom-events/${input.slug}/registrations`) && r.request().method() === 'POST');
+  const participants = page.getByLabel('Câți jucători participă la această ediție?');
+  await expect(participants).toHaveValue('1');
+  await participants.selectOption('5');
   await page.locator('#registration').getByRole('button', { name: '1-CLICK ÎNSCRIERE ECHIPĂ', exact: true }).click();
   const registration = await (await response).json();
-  expect(registration).toMatchObject({ teamId: team.id, teamName: name, status: 'CONFIRMED', editionId: `event:${event.id}` });
+  expect(registration).toMatchObject({ memberCount: 5, teamId: team.id, teamName: name, status: 'CONFIRMED', editionId: `event:${event.id}` });
   await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
   await noOverflow(page);
   const draft = await createEvent(page.request, { ...eventInput(), isPublished: false });
@@ -176,7 +179,7 @@ test('maximum-length event text wraps on narrow screens and a failed request off
   await expect(page.locator('h1')).toHaveText(input.title);
   await noOverflow(page);
   await bookGuest(page, input.slug, 'E'.repeat(100));
-  await expect(page.locator('#registration').getByText('LOCUL VOSTRU ESTE CONFIRMAT!', { exact: true })).toBeVisible();
+  await expect(page.locator('#registration').getByText('Înscriere confirmată!', { exact: true })).toBeVisible();
   await noOverflow(page);
   await expect(page.getByRole('heading', { name: 'E'.repeat(100), exact: true })).toBeVisible();
 });
@@ -220,9 +223,9 @@ test('admin creates and publishes an event and expands capacity by accepting a w
   await card.getByRole('button', { expanded: false }).click();
   const row = card.getByRole('row').filter({ hasText: 'Hermes așteptare' });
   await expect(row).toBeVisible();
-  await expect(row).toContainText('În așteptare');
+  await expect(row).toContainText('Pe lista de așteptare');
   await row.getByRole('button', { name: 'Acceptă echipa', exact: true }).click();
-  await expect(row).toContainText('Acceptată');
+  await expect(row).toContainText('Confirmată');
   const publicEvent = await (await page.request.get(`/api/custom-events/${slug}`)).json();
   expect(publicEvent).toMatchObject({ confirmedCount: 2, waitlistCount: 0, event: { maxTeams: 2 } });
   await noOverflow(page);

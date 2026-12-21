@@ -39,3 +39,10 @@ export function capacityPolicy(setting?: CapacitySetting, season = defaultRules,
   if (setting.mode === "custom") return setting.rules;
   return season;
 }
+
+export type WaitingTeam = { teamName: string; memberCount: number };
+export const reservationLabels = {
+  CONFIRMED: "Confirmată",
+  WAITLISTED: "Pe lista de așteptare",
+  CANCELLED: "Anulată",
+} as const;

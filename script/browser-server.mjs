@@ -34,6 +34,31 @@ app.post('/__test/reset-code', async (req, res) => {
   await storage.createResetCode(user.email, '123456', new Date(Date.now() + 60000), user.id);
   res.json({ ok: true });
 });
+// Exercise real weekly signups over multiple editions without moving the system clock.
+let originalCalendar;
+app.post('/__test/acquisition-edition', async (req, res) => {
+  const { number, series } = req.body;
+  if (number === 0) {
+    if (originalCalendar) await storage.writeContent('calendar', originalCalendar);
+    else await storage.deleteContent('calendar');
+    return res.json({ ok: true });
+  }
+  if (number === 1) originalCalendar = await storage.readContent('calendar');
+  const { currentEdition } = getCurrentOrNextEdition();
+  const seasonNumber = number < 3 ? 91 : 92;
+  const edition = { ...currentEdition, id: series + '-e' + number, seasonNumber, editionNumber: number,
+    instant: new Date(Date.now() + 7 * 86400000).toISOString() };
+  if (number === 1 && req.body.historicalUniversity) {
+    await storage.addAcquisition({
+      registrationId: series + '-legacy', editionId: edition.id, normalizedName: series + ' campus',
+      teamName: series + ' Campus', source: 'university', sourceDetails: null, referrer: null, answeredAt: new Date(),
+    });
+  }
+  await storage.writeContent('calendar', {
+    seasons: [{ number: seasonNumber, startYear: 2026, name: 'Test' }], editions: [edition],
+  });
+  res.json({ ok: true });
+});
 app.post('/__test/capacity', async (req, res) => {
   const { currentEdition, eventDate } = getCurrentOrNextEdition();
   for (const item of await storage.getRegistrations(currentEdition.id)) await storage.deleteRegistration(item.id);

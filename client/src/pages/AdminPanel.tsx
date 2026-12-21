@@ -1,3 +1,5 @@
+import AdminAcquisition from "@/components/AdminAcquisition";
+import { reservationLabels } from "@shared/booking";
 import AdminWebsite from "@/components/AdminWebsite";
 import AdminCapacity from "@/components/AdminCapacity";
 import type { CapacityRules, CapacitySetting } from "@shared/booking";
@@ -11,7 +13,7 @@ import { t } from "@/lib/i18n";
 import AdminEmails from "@/components/AdminEmails";
 import { useState, useEffect, useCallback, useRef } from "react";
 import {
-  Globe, Gamepad2, Shield, LogOut, ChevronDown, ChevronUp, Edit2, Trash2,
+  ChartColumn, Globe, Gamepad2, Shield, LogOut, ChevronDown, ChevronUp, Edit2, Trash2,
   Save, X, Users, Calendar, RefreshCw, CheckCircle, AlertCircle, Crown
 } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -91,7 +93,7 @@ export default function AdminPanel() {
   const [authError, setAuthError] = useState("");
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [isAuthed, setIsAuthed] = useState(false);
-  const [activeTab, setActiveTab] = useState<"editions" | "teams" | "website" | "simulator" | "emails">("editions");
+  const [activeTab, setActiveTab] = useState<"editions" | "teams" | "acquisition" | "website" | "simulator" | "emails">("editions");
 
   // Simulator state
   const [previewWeek, setPreviewWeek] = useState(
@@ -260,7 +262,7 @@ export default function AdminPanel() {
       action: async () => {
         try {
           await api("DELETE", `/api/admin/registrations/${id}`);
-          showToast(t("Înregistrare ștearsă"));
+          showToast(t("Rezervarea a fost anulată."));
           await loadEditions();
         } catch (e: any) { showToast(e.message, false); }
       }
@@ -412,7 +414,7 @@ export default function AdminPanel() {
 
       {/* Tabs */}
       <div className="border-b border-purple-800/30 px-6 flex gap-1 pt-4 overflow-x-auto whitespace-nowrap">
-        {(["editions", "teams", "website", "emails", "simulator"] as const).map(tab => (
+        {(["editions", "teams", "acquisition", "website", "emails", "simulator"] as const).map(tab => (
           <button
             key={tab}
             onClick={() => setActiveTab(tab)}
@@ -426,6 +428,8 @@ export default function AdminPanel() {
               <span className="flex items-center gap-1.5"><Calendar className="w-3.5 h-3.5" />{t("Sezoane & Ediții")}</span>
             ) : tab === "teams" ? (
               <span className="flex items-center gap-1.5"><Users className="w-3.5 h-3.5" />{t("Echipe & Concurenți")}</span>
+            ) : tab === "acquisition" ? (
+              <span className="flex items-center gap-1.5"><ChartColumn className="h-3.5 w-3.5" />{t("Surse de înscriere")}</span>
             ) : tab === "website" ? (
               <span className="flex items-center gap-1.5"><Globe className="w-3.5 h-3.5" />Website</span>
             ) : tab === "emails" ? (
@@ -444,6 +448,7 @@ export default function AdminPanel() {
 
       <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 space-y-3">
 
+        {activeTab === "acquisition" && <AdminAcquisition api={api} />}
         {activeTab === "website" && <AdminWebsite api={api} />}
         {activeTab === "emails" && <AdminEmails api={api} />}
         {activeTab === "editions" && <>
@@ -568,7 +573,7 @@ export default function AdminPanel() {
                                   <td className="px-3 py-2 text-purple-200/80">{reg.captainName}</td>
                                   <td className="px-3 py-2 text-purple-300/60 text-xs">{reg.email}</td>
                                   <td className="px-3 py-2 text-center text-purple-200/80">{reg.memberCount}</td>
-                                  <td className={`px-3 py-2 text-xs ${reg.status === "WAITLISTED" ? "text-amber-300" : "text-emerald-300"}`}>{reg.status === "WAITLISTED" ? t("În așteptare") : t("Acceptată")}<br /><time>{new Date(reg.registeredAt).toLocaleString(locale(), { timeZone: "Europe/Bucharest" })}</time></td>
+                                  <td className={`px-3 py-2 text-xs ${reg.status === "WAITLISTED" ? "text-amber-300" : "text-emerald-300"}`}>{t(reservationLabels[reg.status])}<br /><time>{new Date(reg.registeredAt).toLocaleString(locale(), { timeZone: "Europe/Bucharest" })}</time></td>
                                   <td className="px-3 py-2 text-right">
                                     <div className="flex items-center justify-end gap-2">
                                       {reg.status === "WAITLISTED" && <button disabled={approvingId !== null} onClick={() => approveRegistration(reg.id)} className="rounded-lg px-3 py-2 bg-emerald-700 text-white text-xs disabled:opacity-50">{approvingId === reg.id ? t("Se acceptă…") : t("Acceptă echipa")}</button>}

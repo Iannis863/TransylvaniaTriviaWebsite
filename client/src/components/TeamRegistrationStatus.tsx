@@ -1,10 +1,10 @@
-import { locale } from "@/lib/i18n";
-import { t } from "@/lib/i18n";
+import { reservationLabels } from "@shared/booking";
+import { locale, t } from "@/lib/i18n";
 import { useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth-context";
 
-interface TeamRegistration { id: string; editionId: string; status: "WAITLISTED" | "CONFIRMED"; eventDate: string | null }
+interface TeamRegistration { id: string; editionId: string; memberCount: number; status: keyof typeof reservationLabels; eventDate: string | null }
 export default function TeamRegistrationStatus({ editionId }: { editionId?: string } = {}) {
   const { user, team } = useAuth();
   const queryClient = useQueryClient();
@@ -33,8 +33,9 @@ export default function TeamRegistrationStatus({ editionId }: { editionId?: stri
       <div key={registration.id} className="rounded-xl border border-purple-700/50 bg-purple-950/40 p-4">
         <p className="text-sm text-purple-100">{new Date(registration.eventDate!).toLocaleString(locale(), { timeZone: "Europe/Bucharest", dateStyle: "long", timeStyle: "short" })}  {t("· ora României")}</p>
         <p className={`font-semibold mt-1 ${registration.status === "WAITLISTED" ? "text-amber-300" : "text-emerald-300"}`}>
-          {registration.status === "WAITLISTED" ? t("Pe lista de așteptare · loc neconfirmat") : t("Acceptată · loc confirmat")}
+          {t(reservationLabels[registration.status])}
         </p>
+        <p className="text-xs text-purple-200">{registration.memberCount} {registration.memberCount === 1 ? t("jucător") : t("jucători")}</p>
         {registration.status === "WAITLISTED" && <p className="text-xs text-purple-300 mt-1">{t("Quizmasterul verifică locurile disponibile. Primiți un email dacă echipa este acceptată.")}</p>}
       </div>
     ))}

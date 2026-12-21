@@ -133,6 +133,7 @@ export default function CustomEvent() {
 
     <RegisteredTeamsGrid
       teams={data.teams}
+      waitingTeams={data.waitingTeams}
       waitlistOnly={data.isFull}
       maxTeams={currentEvent.maxTeams}
       editionLabel={currentEvent.name}

@@ -6,7 +6,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Sparkles, Shield, KeyRound } from "lucide-react";
+import { Sparkles, Shield, KeyRound, Zap, Gamepad2, Users } from "lucide-react";
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -423,6 +423,15 @@ export default function AuthModal({ isOpen, onClose, defaultTab = "login" }: Aut
                 {isSubmitting ? t("CREARE CONT...") : t("CREEAZĂ CONTUL")}
               </Button>
             </form>
+            <aside className="rounded-xl border border-purple-800/50 bg-purple-950/30 p-3 text-xs text-purple-100">
+              <h3 className="mb-2 text-lg text-amber-300">{t("De ce să îți creezi un cont?")}</h3>
+              <ul className="space-y-1.5">
+                <li className="flex gap-2"><Zap className="h-4 w-4 shrink-0 text-amber-400" />{t("Înscrie-ți echipa mai rapid.")}</li>
+                <li className="flex gap-2"><Gamepad2 className="h-4 w-4 shrink-0 text-amber-400" />{t("Rezolvă jocurile săptămânale împreună cu colegii de echipă.")}</li>
+                <li className="flex gap-2"><Users className="h-4 w-4 shrink-0 text-amber-400" />{t("Creează și gestionează propria echipă.")}</li>
+              </ul>
+              <p className="mt-2 text-purple-300/80">{t("Participarea la quiz este posibilă și fără cont.")}</p>
+            </aside>
           </TabsContent>
 
           {/* TAB 3: TEAM MANAGEMENT */}

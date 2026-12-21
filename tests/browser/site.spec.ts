@@ -110,7 +110,7 @@ test('guest registration validates and saves a real booking without sending emai
   const result = await response;
   expect(result.status()).toBe(201);
   expect(await result.json()).toMatchObject({ teamName: name, status: 'CONFIRMED', language: 'ro', emailStatus: 'pending' });
-  await expect(form.getByText('LOCUL VOSTRU ESTE CONFIRMAT!', { exact: true })).toBeVisible();
+  await expect(form.getByText('Înscriere confirmată!', { exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
   await form.getByRole('button', { name: 'Înscrie O Altă Echipă', exact: true }).click();
   await expect(form.getByLabel('Nume Echipă *', { exact: true })).toHaveValue('');
@@ -129,14 +129,19 @@ test('account creation, team creation, captain booking, profile reload, logout a
   expect(me.user.role).toBe('TEAM_LEADER'); expect(me.team.name).toBe(name);
   await noOverflow(page);
   await page.goto('/');
+  const participants = page.getByLabel('Câți jucători participă la această ediție?');
+  await expect(participants).toHaveValue('1');
+  await participants.selectOption('5');
   await page.locator('#registration').getByRole('button', { name: '1-CLICK ÎNSCRIERE ECHIPĂ', exact: true }).click();
-  await expect(page.locator('#registration').getByText('LOCUL VOSTRU ESTE CONFIRMAT!', { exact: true })).toBeVisible();
+  await expect(page.locator('#registration').getByText('Înscriere confirmată!', { exact: true })).toBeVisible();
   await page.goto('/cont');
   await expect(page.getByLabel('Nume', { exact: true })).toHaveValue(name);
   await page.reload();
   await expect(page).toHaveURL(/\/cont$/);
   await expect(page.getByLabel('Nume', { exact: true })).toHaveValue(name);
-  await expect(page.getByText('Acceptată · loc confirmat', { exact: true })).toBeVisible();
+  await expect(page.getByText('Confirmată', { exact: true })).toBeVisible();
+  await expect(page.getByText('5 jucători', { exact: true })).toBeVisible();
+  expect((await (await page.request.get('/api/auth/me')).json()).members).toHaveLength(1);
   await page.getByLabel('Nume', { exact: true }).fill(`${name} Updated`);
   await page.locator('form button[type="submit"]').click();
   await expect.poll(async () => (await (await page.request.get('/api/auth/me')).json()).user.name).toBe(`${name} Updated`);
@@ -226,7 +231,7 @@ test('a failed teams request shows retry and recovers without reporting an empty
   for (const selector of ['header img', '#hero img']) {
     await expect.poll(() => page.locator(selector).evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
   }
-  await expect(page.getByText('Încă nu s-a înregistrat nicio echipă.', { exact: true })).toBeHidden();
+  await expect(page.getByText('Nicio echipă confirmată încă.', { exact: true })).toBeHidden();
   await expect(page.locator('body')).not.toContainText(/cincin/i);
   await expect(page.locator('body')).not.toContainText('Observatorului');
   await page.unroute('**/api/schedule/current*');
@@ -270,7 +275,13 @@ test('waitlist signup and admin approval work; all bilingual email previews rend
     await form.locator('button[type="submit"]').click();
     const registration = await (await response).json();
     expect(registration.status).toBe('WAITLISTED');
-    await expect(form.getByText('SUNTEȚI PE LISTA DE AȘTEPTARE', { exact: true })).toBeVisible();
+    await expect(form.getByText('Pe lista de așteptare', { exact: true })).toBeVisible();
+    await expect(form).not.toContainText('Înscriere confirmată!');
+    await expect(form).toContainText('Momentan nu ai o masă rezervată.');
+    await expect(page.getByRole('listitem').filter({ hasText: name })).toContainText('#1');
+    await form.getByRole('button', {name:'Altă echipă', exact:true}).click();
+    await form.getByRole('button', {name:'Omite'}).click();
+    await expect(form).toContainText('Mulțumim pentru răspuns!');
     await page.goto('/admin');
     await page.getByLabel('Parolă de Administrator', { exact: true }).fill('wrong-password');
     await page.getByRole('button', { name: 'Autentifică-te', exact: true }).click();
@@ -283,7 +294,7 @@ test('waitlist signup and admin approval work; all bilingual email previews rend
     const row = page.getByRole('row').filter({ hasText: name });
     await row.getByRole('button', { name: 'Acceptă echipa', exact: true }).click();
     await expect(row.getByRole('button', { name: 'Acceptă echipa', exact: true })).toBeHidden();
-    await expect(row.getByRole('cell').filter({ hasText: /^Acceptată/ })).toBeVisible();
+    await expect(row.getByRole('cell').filter({ hasText: /^Confirmată/ })).toBeVisible();
     await row.getByRole('button', { name: 'Editează', exact: true }).click();
     await page.getByRole('dialog').getByLabel('Telefon', { exact: true }).fill('0700000000');
     await page.getByRole('dialog').getByRole('button', { name: 'Salvează', exact: true }).click();

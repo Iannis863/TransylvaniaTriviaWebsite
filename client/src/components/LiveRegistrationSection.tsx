@@ -11,7 +11,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
-import { Users, Crown, CheckCircle2, Zap, ArrowRight } from "lucide-react";
+import RegistrationConfirmation, { type Confirmation } from "./RegistrationConfirmation";
+import { Users, Crown, Zap, ArrowRight } from "lucide-react";
 
 const registrationSchema = z.object({
   teamName: z.string().trim().max(100).min(2, "Numele echipei trebuie să aibă cel puțin 2 caractere"),
@@ -30,7 +31,6 @@ interface LiveRegistrationSectionProps {
   isFull: boolean;
   onRegistrationSuccess?: () => void;
   registrationEndpoint?: string;
-  venue?: string;
   customEvent?: { venue: string; feeLabel: string };
 }
 
@@ -47,15 +47,12 @@ function RegistrationSectionForm({
   onRegistrationSuccess,
   registrationEndpoint = "/api/registrations",
   customEvent,
-  venue = customEvent?.venue ?? "",
 }: LiveRegistrationSectionProps) {
   const { user, team, teamMembers } = useAuth();
   const { toast } = useToast();
-  const [isSuccess, setIsSuccess] = useState(false);
-  const [isWaitlisted, setIsWaitlisted] = useState(false);
+  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  useEffect(() => { setIsSuccess(false); setIsWaitlisted(false); }, [editionId, user?.id, team?.id]);
-
+  const defaultCount = teamMembers.length ? Math.min(teamSize.max, Math.max(teamSize.min, teamMembers.length)) : 4;
   const form = useForm<RegistrationFormData>({
     resolver: zodResolver(registrationSchema),
     defaultValues: {
@@ -63,7 +60,7 @@ function RegistrationSectionForm({
       captainName: user?.name || "",
       email: user?.email || "",
       phoneNumber: user?.phoneNumber || "",
-      memberCount: teamMembers.length > 0 ? Math.min(teamSize.max, Math.max(teamSize.min, teamMembers.length)) : 4,
+      memberCount: defaultCount,
     },
   });
 
@@ -75,54 +72,14 @@ function RegistrationSectionForm({
       captainName: user?.name || "",
       email: user?.email || "",
       phoneNumber: user?.phoneNumber || "",
-      memberCount: teamMembers.length > 0 ? Math.min(teamSize.max, teamMembers.length) : 4,
+      memberCount: defaultCount,
     };
     for (const field of Object.keys(defaults) as (keyof RegistrationFormData)[]) {
       if (!dirtyFields[field] && !touchedFields[field] && form.getValues(field) !== defaults[field]) {
         form.resetField(field, { defaultValue: defaults[field] });
       }
     }
-  }, [form, user?.id, user?.name, user?.email, user?.phoneNumber, team?.id, team?.name, teamMembers.length, dirtyFields, touchedFields]);
-
-  const handleLeaderOneClickRegister = async () => {
-    if (!user || !team || isSubmitting) return;
-    setIsSubmitting(true);
-
-    try {
-      const payload = {
-        language: getLanguage(),
-        editionId, expectedDate,
-        teamId: team.id,
-        teamName: team.name,
-        captainName: user.name,
-        email: user.email,
-        phoneNumber: user.phoneNumber || "",
-        memberCount: Math.min(teamSize.max, Math.max(teamSize.min, teamMembers.length || 4)),
-      };
-
-      const res = await fetch(registrationEndpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-
-      const data = await res.json();
-      if (!res.ok) {
-        if (res.status === 409) window.dispatchEvent(new Event("registration-updated"));
-        toast({ title: t("Înregistrare eșuată"), description: t(data.message || "Nu s-a putut efectua înscrierea"), variant: "destructive" });
-      } else {
-        setIsSuccess(true);
-        setIsWaitlisted(data.status === "WAITLISTED");
-        window.dispatchEvent(new Event("registration-updated"));
-        toast({ title: data.status === "WAITLISTED" ? t("Echipa este pe lista de așteptare") : t("Echipa ta a fost acceptată!"), description: data.status === "WAITLISTED" ? t("Locul nu este încă rezervat. Vei primi confirmarea dacă quizmasterul vă acceptă.") : t("Ne vedem {0} la {1}!", [editionLabel, venue]) });
-        onRegistrationSuccess?.();
-      }
-    } catch (err) {
-      toast({ title: t("Eroare"), description: t("Nu s-a putut efectua înscrierea"), variant: "destructive" });
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
+  }, [form, user?.id, user?.name, user?.email, user?.phoneNumber, team?.id, team?.name, defaultCount, dirtyFields, touchedFields]);
 
   const onSubmit = async (data: RegistrationFormData) => {
     if (isSubmitting) return;
@@ -146,10 +103,8 @@ function RegistrationSectionForm({
         if (res.status === 409) window.dispatchEvent(new Event("registration-updated"));
         toast({ title: t("Înscriere eșuată"), description: t(resData.message || "Eroare la procesarea formularului"), variant: "destructive" });
       } else {
-        setIsSuccess(true);
-        setIsWaitlisted(resData.status === "WAITLISTED");
+        setConfirmation(resData);
         window.dispatchEvent(new Event("registration-updated"));
-        toast({ title: resData.status === "WAITLISTED" ? t("Pe lista de așteptare") : t("Înscriere acceptată!"), description: resData.status === "WAITLISTED" ? t("Locul nu este încă rezervat. Te anunțăm pe email dacă echipa este acceptată.") : resData.emailStatus === "sent" ? t("Confirmarea a fost trimisă pe email.") : t("Locul este rezervat. Confirmarea pe email este în curs de trimitere.") });
         onRegistrationSuccess?.();
       }
     } catch (err) {
@@ -163,48 +118,39 @@ function RegistrationSectionForm({
     <section id="registration" className={`px-4 sm:px-6 lg:px-8 relative ${customEvent ? "py-24" : "py-12 md:py-16"}`}>
       <div className="max-w-4xl mx-auto">
 
-        {/* Section Title */}
-        <div className="text-center mb-10">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-amber-500/15 border border-amber-400/40 text-[10px] sm:text-xs font-semibold uppercase tracking-[0.2em] text-amber-300 mb-3 shadow-[0_0_15px_rgba(246,184,40,0.15)]">
-            <Crown className="w-3.5 h-3.5 text-amber-400" />
-             {t("Rezervare Masă & Locuri")} </div>
-          <h2 className="text-3xl sm:text-5xl font-heading tracking-widest text-gold-gradient pt-2 pb-1">
-             {customEvent ? t("ÎNSCRIERE LA EVENIMENT") : t("ÎNREGISTRARE LA EDIȚIA CURENTĂ")} </h2>
-          <p className="break-words text-purple-200/80 text-sm sm:text-base max-w-xl mx-auto mt-2 font-light">
-             {customEvent ? t("Rezervă locul echipei tale pentru {0}. Taxă: {1}.", [editionLabel, customEvent.feeLabel]) : <>{t("Asigură masa echipei tale pentru")} {editionLabel}{t(". Taxa este de {0} lei de persoană.", [weeklyFeePerPerson])}</>} </p>
-        </div>
-
-        {/* Success Banner */}
-        {isSuccess ? (
-          <div className="p-2.5 rounded-[2.5rem] bg-gradient-to-b from-emerald-500/20 to-emerald-950/20 ring-1 ring-emerald-400/50 shadow-[0_0_50px_rgba(52,211,153,0.3)] animate-in zoom-in-95 duration-300">
-            <div className="p-8 sm:p-12 rounded-[calc(2.5rem-0.5rem)] bg-[#0a1612] text-center">
-              <div className="w-16 h-16 rounded-2xl bg-emerald-500/20 border-2 border-emerald-400 flex items-center justify-center mx-auto mb-4">
-                <CheckCircle2 className="w-9 h-9 text-emerald-400" />
-              </div>
-              <h3 className="text-2xl sm:text-3xl font-heading tracking-wider text-emerald-300 mb-2">
-                {isWaitlisted ? t("SUNTEȚI PE LISTA DE AȘTEPTARE") : t("LOCUL VOSTRU ESTE CONFIRMAT!")}
-              </h3>
-              <p className="break-words text-emerald-100/90 max-w-md mx-auto text-sm sm:text-base mb-6 font-light">
-                {isWaitlisted ? t("Înscrierea a fost primită, dar nu aveți încă un loc rezervat. Dacă quizmasterul vă acceptă, primiți un email de confirmare. Așteptați confirmarea înainte de a veni la eveniment.") : customEvent ? t("Locul echipei este rezervat la {0} pentru {1}. Vă așteptăm cu drag!", [customEvent.venue, editionLabel]) : <>{t("Masa este rezervată la {0} pentru", [venue])} <strong>{editionLabel}</strong>{t(". Vă așteptăm cu drag!")}</>}
-              </p>
-              {!team && <Button
-                onClick={() => { setIsSuccess(false); form.reset({ teamName: "", captainName: "", email: "", phoneNumber: "", memberCount: 4 }); }}
-                variant="outline"
-                className="rounded-full border-emerald-400/50 text-emerald-300 hover:bg-emerald-400/20 font-heading text-sm px-6 py-4"
-              >
-                 {t("Înscrie O Altă Echipă")} </Button>}
+        {confirmation ? (
+          <RegistrationConfirmation booking={confirmation} guest={!team}
+            confirmedMessage={customEvent ? t("Locul echipei este rezervat la {0} pentru {1}. Vă așteptăm cu drag!", [customEvent.venue, editionLabel]) : undefined}
+            onClose={() => {
+            setConfirmation(null);
+            form.reset({ teamName: team?.name ?? "", captainName: user?.name ?? "", email: user?.email ?? "",
+              phoneNumber: user?.phoneNumber ?? "", memberCount: defaultCount });
+          }} />
+        ) : <>
+          <div className="text-center mb-10">
+            <div className="inline-flex max-w-full items-center gap-2 px-3.5 py-1 rounded-full bg-amber-500/15 border border-amber-400/40 text-[10px] sm:text-xs font-semibold uppercase tracking-[0.12em] sm:tracking-[0.2em] text-amber-300 mb-3 shadow-[0_0_15px_rgba(246,184,40,0.15)]">
+              <Crown className="w-3.5 h-3.5 shrink-0 text-amber-400" />
+              {customEvent ? t("Rezervare Masă & Locuri") : t("REZERVARE PENTRU EDIȚIA CURENTĂ")}
             </div>
+            <h2 className="text-3xl sm:text-5xl font-heading tracking-widest text-gold-gradient pt-2 pb-1">
+              {isFull ? t("LISTA DE AȘTEPTARE") : customEvent ? t("ÎNSCRIERE LA EVENIMENT") : t("ÎNSCRIE-ȚI ECHIPA")}
+            </h2>
+            <p className="break-words text-balance text-purple-200/80 text-sm sm:text-base max-w-xl mx-auto mt-2 font-light">
+              {isFull ? t("Înscrie echipa pe lista de așteptare pentru") : customEvent ? t("Rezervă locul echipei tale pentru") : t("Rezervă masa echipei tale pentru")} <strong className="inline-block max-w-full font-semibold text-purple-100">{editionLabel}</strong>.
+              <span className="mt-1 block">
+                {customEvent ? t("Taxă: {0}.", [customEvent.feeLabel]) : <><strong className="font-semibold text-emerald-300">{t("{0} lei/persoană", [weeklyFeePerPerson])}</strong> · {t("Plata la locație, cash sau card.")}</>}
+              </span>
+            </p>
           </div>
-        ) : (
           <div className="space-y-6">
-            {customEvent && team && team.leaderId === user?.id && <TeamRegistrationStatus editionId={editionId} />}
+            {team && team.leaderId === user?.id && <TeamRegistrationStatus editionId={editionId} />}
             {isFull && <div role="status" className="rounded-2xl border border-amber-400/40 bg-amber-500/10 p-5 text-amber-200 text-sm">
                {t("Locurile pentru înscriere directă sunt ocupate. Te poți înscrie pe lista de așteptare; locul este rezervat doar după acceptarea de către quizmaster și primirea confirmării.")} </div>}
 
             {/* Quick 1-Click Leader Card */}
             {user && team && team.leaderId === user.id && (
               <div className="p-2 rounded-[2rem] bg-gradient-to-r from-amber-500/20 via-purple-900/30 to-amber-500/10 ring-2 ring-amber-400/60 shadow-[0_0_35px_rgba(246,184,40,0.3)]">
-                <div className="p-6 rounded-[calc(2rem-0.5rem)] bg-[#0e041d] flex flex-col sm:flex-row items-center justify-between gap-4">
+                <div className="p-6 rounded-[calc(2rem-0.5rem)] bg-[#0e041d] flex flex-col md:flex-row items-center justify-between gap-4">
                   <div className="flex min-w-0 w-full sm:flex-1 items-center gap-4 text-left">
                     <div className="w-12 h-12 shrink-0 rounded-2xl bg-amber-400 text-purple-950 flex items-center justify-center font-bold text-2xl shadow-md">
                       👑
@@ -213,14 +159,23 @@ function RegistrationSectionForm({
                       <div className="text-[10px] text-amber-300 font-bold uppercase tracking-wider">{t("Înscriere Rapidă Căpitan")}</div>
                       <div className="break-words font-heading text-2xl text-white mt-0.5">{team.name}</div>
                       <div className="break-words text-xs text-purple-300/80">
-                         {t("Căpitan:")} {user.name} • {teamMembers.length || 4}  {t("membri în echipă")} </div>
+                         {t("Căpitan:")} {user.name} • {teamMembers.length} {teamMembers.length === 1 ? t("membru în echipă") : t("membri în echipă")} </div>
                     </div>
                   </div>
 
+                  <label className="flex w-full flex-col gap-2 text-xs font-medium text-purple-200 md:w-44">
+                    {t("Câți jucători participă la această ediție?")}
+                    <select className="h-11 rounded-xl border border-purple-700/50 bg-[#170a2b] px-3 text-sm text-white"
+                      value={form.watch("memberCount")} disabled={isSubmitting}
+                      onChange={event => form.setValue("memberCount", Number(event.target.value), { shouldDirty: true, shouldTouch: true })}>
+                      {Array.from({ length: teamSize.max - teamSize.min + 1 }, (_, i) => <option key={i} value={teamSize.min + i}>{teamSize.min + i}</option>)}
+                    </select>
+                  </label>
                   <Button
-                    onClick={handleLeaderOneClickRegister}
+                    onClick={() => onSubmit({ teamName: team.name, captainName: user.name, email: user.email,
+                      phoneNumber: user.phoneNumber ?? "", memberCount: form.getValues("memberCount") })}
                     disabled={isSubmitting}
-                    className="gold-btn h-auto min-h-12 whitespace-normal rounded-full px-6 py-4 font-heading tracking-widest text-base flex shrink-0 items-center gap-2 group w-full sm:w-auto sm:max-w-[45%] justify-center"
+                    className="gold-btn h-auto min-h-12 whitespace-normal rounded-full px-6 py-4 font-heading tracking-widest text-base flex shrink-0 items-center gap-2 group w-full md:w-auto md:max-w-[35%] justify-center"
                   >
                     <Zap className="w-4 h-4 fill-purple-950 text-purple-950" />
                     <span>{isSubmitting ? t("SE PROCESEAZĂ...") : (isFull ? t("INTRĂ PE LISTA DE AȘTEPTARE") : t("1-CLICK ÎNSCRIERE ECHIPĂ"))}</span>
@@ -248,9 +203,7 @@ function RegistrationSectionForm({
                   </div>
                   <div className="min-w-0 break-words">
                     <h3 className="font-heading text-xl text-white tracking-wider">
-                       {t("Formular oficial de înscriere a echipei")} </h3>
-                    <p className="text-xs text-purple-300/70">
-                       {customEvent ? t("Completează datele echipei pentru înscrierea la eveniment.") : t("Completează datele echipei pentru rezervarea mesei la {0}", [venue])} </p>
+                       {t("Formular de înscriere")} </h3>
                   </div>
                 </div>
 
@@ -393,7 +346,7 @@ function RegistrationSectionForm({
             )}
 
           </div>
-        )}
+        </>}
 
       </div>
     </section>

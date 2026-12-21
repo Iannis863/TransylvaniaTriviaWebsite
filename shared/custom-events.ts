@@ -59,6 +59,7 @@ export interface CustomEventView extends Omit<CustomEvent, "eventDate" | "create
 export const customEventRegistrationKey = (id: string) => `event:${id}`;
 export const customEventIdFromRegistrationKey = (key: string) => key.startsWith("event:") ? key.slice(6) : null;
 export interface CustomEventPublicResponse {
+  waitingTeams: import("./booking.js").WaitingTeam[];
   event: CustomEventView;
   teams: { id: string; teamName: string; captainName: string; memberCount: number; registeredAt: string; teamId: string | null }[];
   confirmedCount: number;

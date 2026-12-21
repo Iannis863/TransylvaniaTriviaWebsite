@@ -15,11 +15,12 @@ interface HeroSectionProps {
   website: Website;
   scheduleState: ActiveEditionState;
   onRegisterClick: () => void;
+  waitlistOnly: boolean;
   registeredCount: number;
   maxTeams: number;
 }
 
-export default function HeroSection({ website, scheduleState, onRegisterClick, registeredCount, maxTeams }: HeroSectionProps) {
+export default function HeroSection({ website, scheduleState, onRegisterClick, waitlistOnly, registeredCount, maxTeams }: HeroSectionProps) {
   const language = useLanguage();
   const { venue } = website;
   const [isCalendarOpen, setIsCalendarOpen] = useState(false);
@@ -103,7 +104,7 @@ export default function HeroSection({ website, scheduleState, onRegisterClick, r
                   <Calendar className="w-5 h-5 text-amber-400" />
                 </div>
                 <div>
-                  <div className="text-[10px] text-purple-300/70 font-bold uppercase tracking-wider">{t("Când & La ce oră")}</div>
+                  <div className="text-[10px] text-purple-300/70 font-bold uppercase tracking-wider">{t("DATĂ & ORĂ")}</div>
                   <div className="text-sm text-balance font-bold text-white mt-0.5">{scheduleState.eventDate.toLocaleDateString(locale(), { timeZone: "Europe/Bucharest", weekday: "long", day: "numeric", month: "long", year: "numeric" })}</div>
                   <div className="text-xs text-amber-300 font-medium">{formattedTime}</div>
                 </div>
@@ -150,7 +151,7 @@ export default function HeroSection({ website, scheduleState, onRegisterClick, r
             onClick={onRegisterClick}
             className="gold-btn h-auto min-h-14 whitespace-normal rounded-full px-6 sm:px-8 py-5 sm:py-7 text-base sm:text-lg font-heading tracking-widest shadow-[0_0_35px_rgba(246,184,40,0.4)] group flex items-center gap-3 w-full sm:w-auto justify-center"
           >
-            <span>{t("ÎNSCRIE-ȚI ECHIPA ACUM")}</span>
+            <span>{waitlistOnly ? t("INTRĂ PE LISTA DE AȘTEPTARE") : t("ÎNSCRIE-ȚI ECHIPA ACUM")}</span>
             <span className="w-8 h-8 shrink-0 rounded-full bg-black/15 dark:bg-white/20 flex items-center justify-center group-hover:translate-x-1 group-hover:-translate-y-0.5 transition-transform">
               <ArrowRight className="w-4 h-4 text-purple-950" />
             </span>

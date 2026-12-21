@@ -4,6 +4,7 @@ import { defaultWebsite, displayVenue, renderCopy, smallLogo, type Website } fro
 import { t, locale, useLanguage } from "@/lib/i18n";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useAuth } from "@/lib/auth-context";
+import type { WaitingTeam } from "@shared/booking";
 import type { ActiveEditionState } from "@shared/schedule";
 import Navbar from "@/components/Navbar";
 import SiteLogo from "@/components/SiteLogo";
@@ -20,6 +21,7 @@ type ScheduleResponse = Omit<ActiveEditionState, "eventDate"> & {
   eventDate: string;
   website?: Website;
   teams: RegisteredTeamItem[];
+  waitingTeams: WaitingTeam[];
   isFull: boolean;
 };
 declare global { interface Window { initialSchedule?: Promise<ScheduleResponse | null> } }
@@ -37,6 +39,7 @@ export default function Home() {
     document.title = "Transilvania Trivia — " + (scheduleState ? renderCopy(website.title, website.venue, language) : t("QUIZ SĂPTĂMÂNAL"));
   }, [website, language, scheduleState]);
   const [isWaitlistOnly, setIsWaitlistOnly] = useState(false);
+  const [waitingTeams, setWaitingTeams] = useState<WaitingTeam[]>([]);
   const [registeredTeams, setRegisteredTeams] = useState<RegisteredTeamItem[]>([]);
   const [isLoadingTeams, setIsLoadingTeams] = useState(true);
   const [teamsError, setTeamsError] = useState(false);
@@ -85,6 +88,7 @@ export default function Home() {
       const site = state.website ?? defaultWebsite;
       setScheduleState({ ...state, website: { ...site, venue: displayVenue(site.venue) }, eventDate: new Date(state.eventDate) });
       setRegisteredTeams(state.teams || []);
+      setWaitingTeams(state.waitingTeams ?? []);
       setTeamsError(false);
     } catch {
       if (!controller.signal.aborted) setTeamsError(true);
@@ -161,6 +165,7 @@ export default function Home() {
   };
 
   const displayDate = scheduleState?.eventDate.toLocaleDateString(locale(), { timeZone: "Europe/Bucharest", weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  const shortDate = scheduleState?.eventDate.toLocaleDateString(locale(), { timeZone: "Europe/Bucharest", weekday: "long", day: "numeric", month: "long" }) ?? "";
   const editionLabel = scheduleState ? displayDate + ", " + scheduleState.formattedTime : t("Se încarcă…");
 
   return (
@@ -171,7 +176,7 @@ export default function Home() {
         logo={smallLogo(website.logo)}
         activeSection={activeSection}
         onNavigate={handleNavigate}
-        editionLabel={scheduleState ? t("Ediția #{0} • {1}", [scheduleState.editionNumber, displayDate]) : t("Se încarcă…")}
+        editionLabel={scheduleState ? t("Ediția #{0} • {1}", [scheduleState.editionNumber, shortDate.charAt(0).toLocaleUpperCase(locale()) + shortDate.slice(1)]) : t("Se încarcă…")}
       />
 
       {/* Main Content Sections */}
@@ -181,6 +186,7 @@ export default function Home() {
         <div id="hero">
           {scheduleState ? <HeroSection website={website} scheduleState={scheduleState}
             onRegisterClick={() => handleNavigate("registration")}
+            waitlistOnly={isWaitlistOnly}
             registeredCount={registeredTeams.length}
             maxTeams={scheduleState.currentEdition.maxTeams}
           /> : <section className="hero-layout flex flex-col items-center px-4">
@@ -202,14 +208,14 @@ export default function Home() {
           key={scheduleState.currentEdition.id}
           editionId={scheduleState.currentEdition.id}
           expectedDate={scheduleState.eventDate.toISOString()}
-          editionLabel={editionLabel}
-          venue={website.venue.name}
+          editionLabel={t("{0}, ora {1}", [displayDate, scheduleState.formattedTime])}
           isFull={isWaitlistOnly}
         />}
 
         {/* 3. Live Registered Teams Grid */}
         {scheduleState && <RegisteredTeamsGrid
           teams={registeredTeams}
+          waitingTeams={waitingTeams}
           waitlistOnly={isWaitlistOnly}
           maxTeams={scheduleState.currentEdition.maxTeams}
           editionLabel={t("Ediția #{0} ({1})", [scheduleState.editionNumber, displayDate])}

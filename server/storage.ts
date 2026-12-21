@@ -2,7 +2,7 @@ import type { LeaderboardIdentity, LeaderboardSeason } from "../shared/leaderboa
 import type { CustomEvent } from "../shared/custom-events.js";
 import { bookTeam, approveTeam } from "./booking.js";
 import { 
-  type User, type InsertUser, 
+  type Acquisition, teamAcquisitions, type User, type InsertUser,
   type Team, type InsertTeam,
   type Registration, type InsertRegistration, 
   type WeeklyPuzzleProgress, type InsertPuzzleProgress,
@@ -12,7 +12,7 @@ import {
 import { getCurrentOrNextEdition } from "../shared/schedule.js";
 import { db, pool } from "./db.js";
 import { randomUUID } from "crypto";
-import { eq, and, gt, sql } from "drizzle-orm";
+import { eq, and, gt, sql, isNull } from "drizzle-orm";
 import { ADMIN_CREDENTIAL_ID, INITIAL_ADMIN_PASSWORD_HASH } from "./admin-credential.js";
 
 export class DuplicateEmailError extends Error {
@@ -21,6 +21,10 @@ export class DuplicateEmailError extends Error {
 export type StoredCustomEvent = CustomEvent & { notificationRevision: number };
 
 export interface IStorage {
+  getAcquisitions(normalizedName?: string): Promise<Acquisition[]>;
+  addAcquisition(row: Acquisition): Promise<boolean>;
+  attachReferrer(registrationId: string, name: string): Promise<void>;
+  attachSourceDetails(registrationId: string, details: string): Promise<void>;
   getCustomEvents(): Promise<StoredCustomEvent[]>;
   getCustomEvent(id: string): Promise<StoredCustomEvent | undefined>;
   getCustomEventBySlug(slug: string): Promise<StoredCustomEvent | undefined>;
@@ -122,6 +126,26 @@ export class MemStorage implements IStorage {
   async setAdminPasswordHash(passwordHash: string) { this.adminPasswordHash = passwordHash; }
   private users: Map<string, User> = new Map();
   private teams: Map<string, Team> = new Map();
+  private acquisitions = new Map<string, Acquisition>();
+  async getAcquisitions(normalizedName?: string) {
+    return Array.from(this.acquisitions.values()).filter(a => normalizedName === undefined || a.normalizedName === normalizedName);
+  }
+  async addAcquisition(row: Acquisition) {
+    if (this.acquisitions.has(row.registrationId) ||
+        Array.from(this.acquisitions.values()).some(a => a.normalizedName === row.normalizedName)) return false;
+    this.acquisitions.set(row.registrationId, row);
+    return true;
+  }
+  async attachReferrer(id: string, name: string) {
+    const row = this.acquisitions.get(id);
+    if (row?.source === "team" && !row.referrer) this.acquisitions.set(id, { ...row, referrer: name });
+  }
+
+  async attachSourceDetails(id: string, details: string) {
+    const row = this.acquisitions.get(id);
+    if (row?.source === "other" && row.sourceDetails == null) this.acquisitions.set(id, { ...row, sourceDetails: details });
+  }
+
   private registrations: Map<string, Registration> = new Map();
   private puzzleProgress: Map<string, WeeklyPuzzleProgress> = new Map();
   private content = new Map<string, unknown>();
@@ -637,6 +661,24 @@ export class MemStorage implements IStorage {
 }
 
 export class DatabaseStorage implements IStorage {
+  async getAcquisitions(normalizedName?: string): Promise<Acquisition[]> {
+    const query = this.database.select().from(teamAcquisitions);
+    return normalizedName === undefined ? query : query.where(eq(teamAcquisitions.normalizedName, normalizedName));
+  }
+  async addAcquisition(row: Acquisition) {
+    const inserted = await this.database.insert(teamAcquisitions).values(row).onConflictDoNothing().returning();
+    return inserted.length === 1;
+  }
+  async attachReferrer(id: string, name: string) {
+    await this.database.update(teamAcquisitions).set({ referrer: name }).where(and(
+      eq(teamAcquisitions.registrationId, id), eq(teamAcquisitions.source, "team"), isNull(teamAcquisitions.referrer)));
+  }
+
+  async attachSourceDetails(id: string, details: string) {
+    await this.database.update(teamAcquisitions).set({ sourceDetails: details }).where(and(
+      eq(teamAcquisitions.registrationId, id), eq(teamAcquisitions.source, "other"), isNull(teamAcquisitions.sourceDetails)));
+  }
+
   async getCustomEvents(): Promise<StoredCustomEvent[]> { return this.database.select().from(customEvents); }
   async getCustomEvent(id: string): Promise<StoredCustomEvent | undefined> {
     const [event] = await this.database.select().from(customEvents).where(eq(customEvents.id, id));
