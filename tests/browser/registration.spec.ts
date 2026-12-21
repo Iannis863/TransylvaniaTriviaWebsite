@@ -201,6 +201,7 @@ test('actual weekly confirmations remember only answered names across captains, 
     await page.getByRole('button', { name: 'Autentifică-te', exact: true }).click();
     await page.getByRole('button', { name: 'Surse de înscriere' }).click();
     await page.getByRole('combobox', {name:'Ediție', exact:true}).selectOption(series + '-e2');
+    await expect(page.getByText('Acoperire date', {exact:true})).toBeVisible();
     const sources = page.locator('table').first();
     await expect(sources.getByRole('row').filter({ hasText: 'Instagram' })).toContainText('33,3');
     await expect(sources.getByRole('row').filter({ hasText: 'Altă echipă' })).toContainText('66,7');

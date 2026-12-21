@@ -80,7 +80,7 @@ test("season editor, game overrides and email templates survive a reload", async
   await page.getByRole("button", { name: "Sezoane & Ediții", exact: true }).click();
   await page.getByRole("button", { name: "Clasament", exact: true }).click();
   await expect(page.locator("#leaderboard-file")).toBeVisible();
-  await page.getByRole("button", { name: "Simulator Jocuri" }).click();
+  await page.getByRole("button", { name: "Jocuri", exact: true }).click();
   await page.locator("input[name=word]").fill("CLOUD");
   await page.locator("input[name=target]").fill("6");
   for (const [i,n] of ["1","2","3"].entries()) await page.locator("input[name=numbers]").nth(i).fill(n);
@@ -95,7 +95,7 @@ test("season editor, game overrides and email templates survive a reload", async
   await page.getByLabel("Parolă de Administrator").fill("browser-test-admin");
   await page.getByRole("button", { name: "Autentifică-te", exact: true }).click();
   await expect(page.locator("option").filter({ hasText: name })).toHaveCount(1);
-  await page.getByRole("button", { name: "Simulator Jocuri" }).click();
+  await page.getByRole("button", { name: "Jocuri", exact: true }).click();
   await expect(page.locator("input[name=word]")).toHaveValue("CLOUD");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
   await page.goto("/");

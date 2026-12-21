@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, integer, timestamp, boolean, jsonb, json, uniqueIndex, index } from "drizzle-orm/pg-core";
+import { pgTable, primaryKey, text, varchar, integer, timestamp, boolean, jsonb, json, uniqueIndex, index } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 import { teamSize } from "./booking.js";
@@ -296,3 +296,18 @@ export const teamAcquisitions = pgTable("app_team_acquisitions", {
   answeredAt: timestamp("answered_at", { withTimezone: true }).notNull().defaultNow(),
 });
 export type Acquisition = typeof teamAcquisitions.$inferSelect;
+
+export const gameActivity = pgTable("app_game_activity", {
+  weekId: text("week_id").notNull(),
+  kind: text("kind").$type<"team" | "solo" | "guest">().notNull(),
+  actorId: text("actor_id").notNull(),
+  gameType: text("game_type").$type<import("./puzzle-week").GameType>().notNull(),
+  started: boolean("started").notNull().default(false),
+  solved: boolean("solved").notNull().default(false),
+  solverId: text("solver_id"),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+}, t => [
+  primaryKey({ columns: [t.weekId, t.kind, t.actorId, t.gameType] }),
+  index("app_game_expiry").on(t.expiresAt),
+]);
+export type GameActivity = typeof gameActivity.$inferSelect;

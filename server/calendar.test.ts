@@ -54,7 +54,8 @@ test("admin calendar, standings, weekly content and email copy use the same pers
   assert.equal((await storage.getRegistration(booking.id))?.eventDate?.toISOString(), "2026-12-22T19:15:00.000Z");
   assert.equal((await api("/schedule/current")).teams[0].teamName, "Owls");
   await api("/registrations", { teamName: "Stale", captainName: "Ana", email: "ana@example.test", memberCount: 3, editionId: id, expectedDate: current.eventDate }, "POST", 409);
-  assert.equal((await api("/editions/"+id+"/clue?language=en")).clue, "Hint");
+  await api("/editions/"+id+"/clue?language=en", undefined, "GET", 403);
+  assert.equal(await storage.getEditionClue(id+":en"), "Hint");
   const upload = await fetch(base + "/admin/leaderboard/import?year=2026&season=" + number, {
     method: "POST", headers: { "Content-Type": "application/octet-stream", "x-admin-password": password },
     body: await readFile("tests/fixtures/leaderboard-example.xlsx"),

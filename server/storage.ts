@@ -2,7 +2,7 @@ import type { LeaderboardIdentity, LeaderboardSeason } from "../shared/leaderboa
 import type { CustomEvent } from "../shared/custom-events.js";
 import { bookTeam, approveTeam } from "./booking.js";
 import { 
-  type Acquisition, teamAcquisitions, type User, type InsertUser,
+  type GameActivity, gameActivity, type Acquisition, teamAcquisitions, type User, type InsertUser,
   type Team, type InsertTeam,
   type Registration, type InsertRegistration, 
   type WeeklyPuzzleProgress, type InsertPuzzleProgress,
@@ -12,8 +12,13 @@ import {
 import { getCurrentOrNextEdition } from "../shared/schedule.js";
 import { db, pool } from "./db.js";
 import { randomUUID } from "crypto";
-import { eq, and, gt, sql, isNull } from "drizzle-orm";
+import { eq, and, gt, lte, sql, isNull } from "drizzle-orm";
 import { ADMIN_CREDENTIAL_ID, INITIAL_ADMIN_PASSWORD_HASH } from "./admin-credential.js";
+
+function solvedActivity(row: WeeklyPuzzleProgress, expiresAt: Date): GameActivity {
+  return { weekId: row.editionId, actorId: row.teamId, kind: "team", gameType: row.gameType as GameActivity["gameType"],
+    started: true, solved: true, solverId: row.solvedByUserId, expiresAt };
+}
 
 export class DuplicateEmailError extends Error {
   constructor() { super("EMAIL_ALREADY_EXISTS"); }
@@ -77,9 +82,14 @@ export interface IStorage {
   deleteRegistration(id: string): Promise<boolean>;
   markReminderSent(id: string): Promise<void>;
 
+  recordActivity(row: GameActivity): Promise<void>;
+  getActivity(weekId: string): Promise<GameActivity[]>;
+  getSolvedGames(weekId: string): Promise<WeeklyPuzzleProgress[]>;
+  expireActivity(now: Date): Promise<void>;
+
   // Weekly Mini-Games Progress
   getPuzzleProgress(teamId: string, editionId: string): Promise<WeeklyPuzzleProgress[]>;
-  savePuzzleProgress(progress: InsertPuzzleProgress): Promise<WeeklyPuzzleProgress>;
+  savePuzzleProgress(progress: InsertPuzzleProgress, trackUntil?: Date): Promise<WeeklyPuzzleProgress>;
   resetPuzzleProgress(teamId: string, editionId: string): Promise<void>;
 
   // ── Admin Operations ──────────────────────────────────────────────────────
@@ -147,6 +157,23 @@ export class MemStorage implements IStorage {
   }
 
   private registrations: Map<string, Registration> = new Map();
+  private activity = new Map<string, GameActivity>();
+  async recordActivity(row: GameActivity) {
+    const key = JSON.stringify([row.weekId, row.kind, row.actorId, row.gameType]);
+    const old = this.activity.get(key);
+    this.activity.set(key, { ...row, started: !!old?.started || row.started, solved: !!old?.solved || row.solved,
+      solverId: old?.solved ? old.solverId : row.solverId });
+  }
+  async getActivity(weekId: string) {
+    return Array.from(this.activity.values()).filter(row => row.weekId === weekId);
+  }
+  async getSolvedGames(weekId: string) {
+    return Array.from(this.puzzleProgress.values()).filter(row => row.editionId === weekId && row.isSolved);
+  }
+  async expireActivity(now: Date) {
+    this.activity.forEach((row,key) => { if (row.expiresAt <= now) this.activity.delete(key); });
+  }
+
   private puzzleProgress: Map<string, WeeklyPuzzleProgress> = new Map();
   private content = new Map<string, unknown>();
   async readHomeContent() {
@@ -513,7 +540,7 @@ export class MemStorage implements IStorage {
     );
   }
 
-  async savePuzzleProgress(progress: InsertPuzzleProgress): Promise<WeeklyPuzzleProgress> {
+  async savePuzzleProgress(progress: InsertPuzzleProgress, trackUntil?: Date): Promise<WeeklyPuzzleProgress> {
     const key = `${progress.teamId}_${progress.editionId}_${progress.gameType}`;
     const existing = this.puzzleProgress.get(key);
     const isSolvedBool = !!existing?.isSolved || (progress.isSolved ?? false);
@@ -528,6 +555,7 @@ export class MemStorage implements IStorage {
         updatedAt: new Date(),
       };
       this.puzzleProgress.set(key, updated);
+      if (trackUntil && progress.isSolved) await this.recordActivity(solvedActivity(updated, trackUntil));
       return updated;
     }
 
@@ -544,6 +572,7 @@ export class MemStorage implements IStorage {
       updatedAt: new Date(),
     };
     this.puzzleProgress.set(key, newRecord);
+    if (trackUntil && progress.isSolved) await this.recordActivity(solvedActivity(newRecord, trackUntil));
     return newRecord;
   }
 
@@ -706,6 +735,27 @@ export class DatabaseStorage implements IStorage {
     await this.database.insert(leaderboardSeasons).values(season).onConflictDoUpdate({ target: leaderboardSeasons.id, set: { data: season.data, updatedAt: season.updatedAt } });
   }
   constructor(private database: any = db) {}
+
+  async recordActivity(row: GameActivity) {
+    await this.database.insert(gameActivity).values(row).onConflictDoUpdate({
+      target: [gameActivity.weekId, gameActivity.kind, gameActivity.actorId, gameActivity.gameType],
+      set: {
+        started: sql`${gameActivity.started} OR excluded.started`,
+        solved: sql`${gameActivity.solved} OR excluded.solved`,
+        solverId: sql`CASE WHEN ${gameActivity.solved} THEN ${gameActivity.solverId} ELSE excluded.solver_id END`,
+      },
+    });
+  }
+  async getActivity(weekId: string): Promise<GameActivity[]> {
+    return this.database.select().from(gameActivity).where(eq(gameActivity.weekId, weekId));
+  }
+  async getSolvedGames(weekId: string): Promise<WeeklyPuzzleProgress[]> {
+    return this.database.select().from(weeklyPuzzleProgress).where(and(
+      eq(weeklyPuzzleProgress.editionId, weekId), eq(weeklyPuzzleProgress.isSolved, true)));
+  }
+  async expireActivity(now: Date) {
+    await this.database.delete(gameActivity).where(lte(gameActivity.expiresAt, now));
+  }
   async getAdminPasswordHash(): Promise<string | undefined> {
     const [credential] = await this.database.select({ passwordHash: adminCredentials.passwordHash })
       .from(adminCredentials).where(eq(adminCredentials.id, ADMIN_CREDENTIAL_ID));
@@ -912,7 +962,7 @@ export class DatabaseStorage implements IStorage {
     );
   }
 
-  async savePuzzleProgress(progress: InsertPuzzleProgress): Promise<WeeklyPuzzleProgress> {
+  async savePuzzleProgress(progress: InsertPuzzleProgress, trackUntil?: Date): Promise<WeeklyPuzzleProgress> {
     return this.database.transaction(async (tx: any) => {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`puzzle:${progress.teamId}:${progress.editionId}`}))`);
       const [existing] = await tx.select().from(weeklyPuzzleProgress).where(and(
@@ -925,20 +975,22 @@ export class DatabaseStorage implements IStorage {
           data: existing.isSolved ? existing.data : (progress.data ?? existing.data),
           solvedAt: existing.solvedAt || (progress.isSolved ? new Date() : null), updatedAt: new Date(),
         }).where(eq(weeklyPuzzleProgress.id, existing.id)).returning();
+        if (trackUntil && progress.isSolved) await new DatabaseStorage(tx).recordActivity(solvedActivity(updated, trackUntil));
         return updated;
       }
       const [result] = await tx.insert(weeklyPuzzleProgress).values(progress).returning();
+      if (trackUntil && progress.isSolved) await new DatabaseStorage(tx).recordActivity(solvedActivity(result, trackUntil));
       return result;
     });
   }
 
   async resetPuzzleProgress(teamId: string, editionId: string): Promise<void> {
-    await this.database.delete(weeklyPuzzleProgress).where(
-      and(
-        eq(weeklyPuzzleProgress.teamId, teamId),
-        eq(weeklyPuzzleProgress.editionId, editionId)
-      )
-    );
+    await this.database.transaction(async (tx: any) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`puzzle:${teamId}:${editionId}`}))`);
+      await tx.delete(weeklyPuzzleProgress).where(and(
+        eq(weeklyPuzzleProgress.teamId, teamId), eq(weeklyPuzzleProgress.editionId, editionId)
+      ));
+    });
   }
 
   // ── Admin Operations ───────────────────────────────────────────────────────

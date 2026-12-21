@@ -176,6 +176,7 @@ function Picker({ section, library, venue, change, busy }: {
   return <section aria-label={name} className="flex min-w-0 flex-col gap-3 rounded-xl border border-purple-800/40 bg-purple-950/20 p-4">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="font-semibold text-white">{name}</h3>
+      {section === "subtitle" && <span className="text-xs text-purple-300">{t("Inactiv pe pagina principală")}</span>}
       <button className={button} disabled={busy} onClick={() => setEdit("new")}><Plus className="size-4" />{t("Adaugă")}</button>
     </div>
     <div className="flex flex-1 items-center gap-1">

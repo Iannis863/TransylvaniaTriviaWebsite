@@ -55,7 +55,7 @@ export default function AdminAcquisition({ api }: { api: (method: string, path: 
       <p role="alert" className="text-amber-200">{t("Sursele de înscriere nu au putut fi încărcate.")}</p> : <>
       <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {[[t("Echipe unice"), data.total], [t("Cu răspuns"), answered], [t("Fără răspuns în selecție"), data.total - answered],
-          [t("Rata de răspuns"), percent(answered, data.total)]].map(([label, value]) =>
+          [t("Acoperire date"), percent(answered, data.total)]].map(([label, value]) =>
           <div className={panel} key={label}><dt className="text-xs text-purple-200">{label}</dt>
             <dd className="mt-1 text-xl font-bold tabular-nums text-amber-300">{value}</dd></div>)}
       </dl>

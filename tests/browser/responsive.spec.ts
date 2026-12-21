@@ -7,6 +7,11 @@ test.beforeEach(async ({ page }) => {
 
 // Clue layout requires an event, including when this suite runs in a holiday week.
 async function useEventWeek(page: Page) {
+  await page.route("**/api/puzzles/week", async route => {
+    const data = await (await route.fetch()).json();
+    const event = await (await page.request.get("/api/puzzles/content/4")).json();
+    await route.fulfill({ json: { ...data, edition: event.edition } });
+  });
   await page.route("**/api/puzzles/content/**", async route => {
     const url = new URL(route.request().url());
     url.pathname = "/api/puzzles/content/4";

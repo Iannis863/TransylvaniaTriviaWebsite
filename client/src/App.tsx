@@ -1,7 +1,6 @@
-import { lazy, Suspense } from "react";
-import { publicMultilingual, t, useLanguage } from "@/lib/i18n";
-import LanguageToggle from "@/components/LanguageToggle";
-import { Switch, Route } from "wouter";
+import { lazy, Suspense, useEffect } from "react";
+import { t, useLanguage } from "@/lib/i18n";
+import { Switch, Route, useLocation } from "wouter";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
@@ -31,11 +30,12 @@ function Router() {
 }
 
 function App() {
-  useLanguage();
+  useLocation();
+  const language = useLanguage();
+  useEffect(() => { document.documentElement.lang = language; }, [language]);
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
-        {publicMultilingual ? <LanguageToggle /> : <Route path="/admin" component={LanguageToggle} />}
         <Toaster />
         <PageErrorBoundary><Router /></PageErrorBoundary>
       </AuthProvider>

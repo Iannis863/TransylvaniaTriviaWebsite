@@ -1,3 +1,4 @@
+import { calendar, dateYears, seasonYears } from "./calendar.js";
 import express, { type Express, type RequestHandler } from "express";
 import { z } from "zod";
 import { storage } from "./storage.js";
@@ -15,7 +16,12 @@ export function registerLeaderboardRoutes(app: Express, checkAuth: RequestHandle
     try {
       const [identities, seasons, teams] = await Promise.all([storage.getLeaderboardIdentities(), storage.getLeaderboardSeasons(), storage.getAllTeams()]);
       res.set("Cache-Control", "no-store");
-      res.json({ identities, seasons: seasons.map(({ id, startYear, number, updatedAt, data }) => ({ id, startYear, number, name: data.name, updatedAt, editions: data.editions.map(item => item.number) })), teams: teams.map(({ id, name }) => ({ id, name })) });
+      const schedule = await calendar(storage);
+      res.json({ identities, seasons: seasons.map(({ id, startYear, number, updatedAt, data }) => ({
+        id, startYear, number, name: data.name, updatedAt, editions: data.editions.map(item => item.number),
+        years: schedule.seasons.some(s => s.number === number && s.startYear === startYear)
+          ? seasonYears(schedule, number) : dateYears(data.editions.map(ed => new Date(ed.eventDate)), startYear),
+      })), teams: teams.map(({ id, name }) => ({ id, name })) });
     } catch { res.status(500).json({ message: "Clasamentul nu a putut fi încărcat." }); }
   });
   app.post("/api/admin/leaderboard/import", checkAuth, (req, res, next) => {

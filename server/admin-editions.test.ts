@@ -1,3 +1,4 @@
+import { defaultClues } from "./clue-translations.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
@@ -48,7 +49,7 @@ test("admin editions batch their reads and preserve registration counts, overrid
   assert.equal(editions[0].eventDate, getEditionDateTime(schedule[0]).toISOString());
   assert.deepEqual(editions[0].registrations.map((registration: { id: string }) => registration.id), [first.id, waiting.id]);
   assert.deepEqual(editions[1].registrations.map((registration: { id: string }) => registration.id), [next.id]);
-  assert.equal(editions[1].secretClue, schedule[1].secretClue);
+  assert.equal(editions[1].secretClue, defaultClues["s1-e2"]);
   assert.equal(editions[1].secretClueEn, "");
   assert.equal(editions[2].registeredCount, 0);
   assert.equal(editions[2].waitlistCount, 0);

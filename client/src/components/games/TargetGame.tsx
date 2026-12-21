@@ -11,11 +11,12 @@ import {
 
 interface TargetGameProps {
   weeklyData: WeeklyGameData;
+  onStart: () => void;
   onSolve: (data: { moves: TargetMove[] }) => void;
   isAlreadySolved?: boolean;
 }
 
-export default function TargetGame({ weeklyData, onSolve, isAlreadySolved = false }: TargetGameProps) {
+export default function TargetGame({ weeklyData, onStart, onSolve, isAlreadySolved = false }: TargetGameProps) {
   const puzzle = weeklyData.targetPuzzle;
   const [history, setHistory] = useState([initialTargetTokens(puzzle)]);
   const [moves, setMoves] = useState<TargetMove[]>([]);
@@ -31,6 +32,7 @@ export default function TargetGame({ weeklyData, onSolve, isAlreadySolved = fals
 
   const clearSelection = () => { setLeftId(null); setRightId(null); setOperator(null); setMessage(""); };
   const selectNumber = (id: number) => {
+    onStart();
     setMessage("");
     if (id === leftId) { setLeftId(null); setRightId(null); }
     else if (id === rightId) setRightId(null);

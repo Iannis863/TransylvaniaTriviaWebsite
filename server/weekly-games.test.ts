@@ -1,3 +1,4 @@
+import { solution as answerFor } from "./game-fixtures.js";
 import test from "node:test";
 import { getTargetPuzzle, isTargetSolution } from "../shared/target-game.js";
 import assert from "node:assert/strict";
@@ -83,7 +84,7 @@ test("weekly progress keys change during event breaks and across calendar years"
   const eventWeek = getRealCurrentWeekIndex(new Date("2026-10-06T16:00:00Z"));
   assert.equal(getEditionForWeek(eventWeek)?.id, "s1-e1");
   assert.equal(getWeeklyGameData(eventWeek).hasEvent, true);
-  assert.equal(getWeeklyGameData(eventWeek).secretClue, getEditionForWeek(eventWeek)?.secretClue);
+  assert.equal(getWeeklyGameData(eventWeek).secretClue, null, "Puzzle data never embeds an edition clue");
   assert.equal(getEditionForWeek(eventWeek + 1)?.id, "s1-e2");
   assert.notEqual(getPuzzleWeekId(eventWeek), getPuzzleWeekId(eventWeek + 52));
 });
@@ -145,7 +146,7 @@ test("API starts all five games fresh at midnight and rejects stale-week writes"
   assert.equal((await request("/api/games/progress", "POST", { teamId: team.id, weekId: previousWeek, gameType: "TARGET", isSolved: true, data: { moves: [] } })).status, 400);
   assert.equal((await request("/api/games/progress", "POST", { teamId: team.id, weekId: previousWeek, gameType: "SUDOKU", isSolved: true })).status, 400);
   for (const gameType of ["WORDLE", "TARGET", "TIMELINE", "CONNECTIONS", "GLOBLE"]) {
-    assert.equal((await request("/api/games/progress", "POST", { teamId: team.id, weekId: previousWeek, gameType, isSolved: true, data: gameType === "TARGET" ? { moves: getTargetPuzzle(getRealCurrentWeekIndex()).solution } : undefined })).status, 200);
+    assert.equal((await request("/api/games/progress", "POST", { teamId: team.id, weekId: previousWeek, gameType, isSolved: true, data: answerFor(gameType) })).status, 200);
   }
   const completedWithoutEvent = await request(`/api/games/progress/${previousWeek}`);
   assert.equal(completedWithoutEvent.body.solvedCount, 5);
@@ -164,7 +165,7 @@ test("API starts all five games fresh at midnight and rejects stale-week writes"
   assert.equal(Object.values(fresh.body.games).every((game: any) => !game.isSolved && game.data === null), true);
   assert.equal((await request("/api/games/progress", "POST", { teamId: team.id, weekId: previousWeek, gameType: "WORDLE", isSolved: true })).status, 409);
   assert.equal((await request("/api/games/progress/reset", "POST", { teamId: team.id, weekId: previousWeek })).status, 409);
-  assert.equal((await request("/api/games/progress", "POST", { teamId: team.id, weekId: currentWeek, gameType: "WORDLE", isSolved: true })).status, 200);
+  assert.equal((await request("/api/games/progress", "POST", { teamId: team.id, weekId: currentWeek, gameType: "WORDLE", isSolved: true, data: answerFor("WORDLE") })).status, 200);
   assert.equal((await request(`/api/games/progress/${currentWeek}`)).body.solvedCount, 1);
   assert.equal((await request("/api/games/progress/reset", "POST", { teamId: team.id, weekId: currentWeek })).status, 200);
   assert.equal((await request(`/api/games/progress/${currentWeek}`)).body.solvedCount, 0);
@@ -173,12 +174,12 @@ test("API starts all five games fresh at midnight and rejects stale-week writes"
   const eventWeekId = getPuzzleWeekId();
   assert.equal((await request(`/api/games/progress/${eventWeekId}`)).body.secretClueUnlocked, false);
   for (const gameType of ["WORDLE", "TARGET", "TIMELINE", "CONNECTIONS", "GLOBLE"]) {
-    assert.equal((await request("/api/games/progress", "POST", { teamId: team.id, weekId: eventWeekId, gameType, isSolved: true, data: gameType === "TARGET" ? { moves: getTargetPuzzle(getRealCurrentWeekIndex()).solution } : undefined })).status, 200);
+    assert.equal((await request("/api/games/progress", "POST", { teamId: team.id, weekId: eventWeekId, gameType, isSolved: true, data: answerFor(gameType) })).status, 200);
   }
   assert.equal((await request(`/api/games/progress/${eventWeekId}`)).body.secretClueUnlocked, true, "Event weeks unlock the clue after all five games");
   const completionEmails = () => notifications.listDeliveries().then(items => items.filter(item => item.teamId === team.id && item.kind === "games-completed"));
   assert.equal((await completionEmails()).length, 1, "The final solve queues a completion email");
   assert.match((await completionEmails())[0].payload.html, /href="https:\/\/transilvaniatrivia.ro\/#games"/);
-  assert.equal((await request("/api/games/progress", "POST", { teamId: team.id, weekId: eventWeekId, gameType: "WORDLE", isSolved: true })).status, 200);
+  assert.equal((await request("/api/games/progress", "POST", { teamId: team.id, weekId: eventWeekId, gameType: "WORDLE", isSolved: true, data: answerFor("WORDLE") })).status, 200);
   assert.equal((await completionEmails()).length, 1, "A repeated solve cannot queue another email");
 });

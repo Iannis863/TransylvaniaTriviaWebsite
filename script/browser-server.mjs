@@ -1,6 +1,7 @@
 // Browser tests always use an isolated, empty in-memory application. Never load .env.
 for (const key of ['DATABASE_URL', 'POSTGRES_URL', 'NEON_DATABASE_URL', 'POSTGRES_PRISMA_URL', 'RESEND_API_KEY', 'ADMIN_PASSWORD', 'CRON_SECRET', 'VERCEL', 'SEED_DEMO_DATA', 'APP_ORIGIN', 'TRUST_PROXY']) delete process.env[key];
 process.env.NODE_ENV = 'test';
+process.env.GAME_ANALYTICS_ENABLED = 'true';
 const { default: express } = await import('express');
 const { createServer } = await import('node:http');
 const { setupSecurity, hashPassword, establishSession } = await import('../server/security.ts');
@@ -68,6 +69,28 @@ app.post('/__test/capacity', async (req, res) => {
     captainName: 'Test captain', email: `capacity${i}@example.test`, memberCount: 4,
   });
   res.json({ ok: true });
+});
+// Save and restore only the disposable calendar and override used by game tests.
+let gameFixture;
+app.post('/__test/games', async (req, res) => {
+  if (req.body.restore) {
+    for (const [key, value] of gameFixture ?? []) {
+      if (value) await storage.writeContent(key, value);
+      else await storage.deleteContent(key);
+    }
+    gameFixture = undefined;
+    return res.json({ ok: true });
+  }
+  const { activeGameWeek, calendar } = await import('../server/calendar.ts');
+  const week = await activeGameWeek(storage);
+  const keys = ['calendar', 'games:' + week.weekIndex + ':ro'];
+  gameFixture = await Promise.all(keys.map(async key => [key, await storage.readContent(key)]));
+  const { editions } = await calendar(storage);
+  const edition = { ...editions[0], id:'game-test', seasonNumber:1, editionNumber:1,
+    instant:new Date(+week.nextResetAt-4*3600000).toISOString(), secretClue:'Secret din test' };
+  const future = { ...edition, id:'later-test', editionNumber:2, instant:new Date(+week.nextResetAt+20*86400000).toISOString(), secretClue:'Secret din viitor' };
+  await storage.writeContent('calendar', { seasons:[{number:1,name:'Test',startYear:2026}], editions:[edition,future] });
+  res.json({ index:week.weekIndex, weekId:week.weekId });
 });
 serveStatic(app);
 server.listen(4177, '127.0.0.1', () => console.log('Isolated browser test server: http://127.0.0.1:4177'));

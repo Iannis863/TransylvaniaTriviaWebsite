@@ -1,3 +1,4 @@
+import { solution as answerFor } from "./game-fixtures.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
@@ -7,8 +8,7 @@ import { bucharestDateKey } from "../shared/event-time.js";
 import { getPuzzleWeekId, getRealCurrentWeekIndex, getWeekDateRange } from "../shared/puzzle-week.js";
 import { getEditionForWeek } from "../client/src/lib/weeklyEngine.js";
 import { getWeeklyGameData } from "../client/src/lib/weeklyGames.js";
-import { getTargetPuzzle } from "../shared/target-game.js";
-import english from "../client/src/lib/locales/en.json";
+import english, { defaultClues } from "./clue-translations.js";
 import { setupSecurity } from "./security.js";
 import { registerRoutes } from "./routes.js";
 
@@ -55,8 +55,8 @@ test("all 15 Season 1 clues follow the published dates and Wednesday reset, incl
     const edition = getEditionForWeek(week)!;
     assert.equal(edition.id, `s1-e${index + 1}`);
     assert.equal(bucharestDateKey(getEditionDateTime(schedule[index])), eventDay);
-    assert.equal(edition.secretClue, clue);
-    assert.equal(getWeeklyGameData(week).secretClue, clue);
+    assert.equal(defaultClues[edition.id], clue);
+    assert.equal(getWeeklyGameData(week).secretClue, null);
     assert.ok((english as Record<string, string>)[clue], `Missing English translation for edition ${index + 1}`);
     assert.equal(getWeekDateRange(week).startDate.getTime(), start.getTime());
     const justBefore = getRealCurrentWeekIndex(new Date(start.getTime() - 1));
@@ -111,7 +111,7 @@ test("each Season 1 edition unlocks after five games in its own week, with no ca
     for (const gameType of ["WORDLE", "TARGET", "TIMELINE", "CONNECTIONS", "GLOBLE"]) {
       const solved = await request("/api/games/progress", "POST", {
         teamId: team.body.id, weekId, gameType, isSolved: true,
-        data: gameType === "TARGET" ? { moves: getTargetPuzzle(getRealCurrentWeekIndex()).solution } : undefined,
+        data: answerFor(gameType),
       });
       assert.equal(solved.status, 200);
       const current = await request(`/api/games/progress/${weekId}`);

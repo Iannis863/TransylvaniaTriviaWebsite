@@ -4,12 +4,12 @@ import { emailCopy } from "./email-copy.js";
 import { registerWebsite, publishedSite } from "./website.js";
 import { defaultWebsite } from "../shared/website.js";
 import { registerCalendar, activeSchedule, calendar, scheduleState } from "./calendar.js";
-import { registerContent, gameContent } from "./content.js";
+import { registerContent } from "./content.js";
 import { registerLeaderboardRoutes } from "./leaderboard-routes.js";
 import { registerCustomEventRoutes } from "./custom-event-routes.js";
 import { customEventIdFromRegistrationKey } from "../shared/custom-events.js";
-import { getPuzzleWeekId, getRealCurrentWeekIndex, getWeekDateRange } from "../shared/puzzle-week.js";
-import { isTargetSolution } from "../shared/target-game.js";
+import { eligibleEdition, puzzleSchedule } from "../shared/puzzle-week.js";
+import { registerGameRoutes } from "./game-routes.js";
 import type { Express, RequestHandler } from "express";
 import { type Server } from "http";
 import { storage, DuplicateEmailError } from "./storage.js";
@@ -17,10 +17,10 @@ import { insertRegistrationSchema } from "../shared/schema.js";
 import { getEditionDateTime } from "../shared/schedule.js";
 import { ZodError, z } from "zod";
 import { fromZodError } from "zod-validation-error";
-import { capacityPolicy, expandedCapacity, legacySetting } from "../shared/booking.js";
+import { canReleaseMore, capacityPolicy, expandedCapacity, legacySetting } from "../shared/booking.js";
 import { buildEventEmail, buildPasswordResetEmail, buildWelcomeEmail, buildGamesCompletedEmail, FROM_EMAIL, sendPasswordResetCode } from "./email.js";
 import { teamService, TeamError } from "./team-service.js";
-import { notifications, welcomeEmailScope, gamesEmailScope } from "./notifications.js";
+import { notifications, welcomeEmailScope } from "./notifications.js";
 import { reminderIsDue, runNotifications } from "./scheduler.js";
 import { randomInt } from "crypto";
 import { establishSession, hashPassword, verifyPassword, publicUser, requireUser, rateLimit, safeEqual } from "./security.js";
@@ -82,7 +82,9 @@ export async function registerRoutes(
   app.get("/api/schedule/current", async (_req, res) => {
     try {
       const home = await storage.readHomeContent();
-      const { seasonRules, ...activeState } = scheduleState(home.calendar);
+      const state = scheduleState(home.calendar);
+      if (!state) return res.json({ noUpcoming: true, website: home.website ?? defaultWebsite });
+      const { seasonRules, ...activeState } = state;
       const [allRegistrations, override] = await Promise.all([
         storage.getRegistrations(activeState.currentEdition.id), storage.getEditionCapacityOverride(activeState.currentEdition.id),
       ]);
@@ -97,6 +99,7 @@ export async function registerRoutes(
         allEditions: [],
         teams: registeredTeams.map(({ id, teamName, captainName, memberCount, registeredAt, teamId }) => ({ id, teamName, captainName, memberCount, registeredAt, teamId })),
         currentEdition: { ...activeState.currentEdition, capacity: undefined, secretClue: "", maxTeams: capacity },
+        canReleaseMore: canReleaseMore(capacity, policy),
         registeredCount: registeredTeams.length,
         maxTeams: capacity,
         isFull: registeredTeams.length >= capacity || allRegistrations.some(r => r.status === "WAITLISTED"),
@@ -114,7 +117,7 @@ export async function registerRoutes(
   app.get("/api/schedule/all", async (req, res) => {
     try {
       const [data, capacities] = await Promise.all([calendar(storage), storage.getEditionCapacityOverrides()]);
-      const editions = data.editions.map(ed => ({ ...ed, capacity: undefined, secretClue: "", maxTeams: capacities.get(ed.id) ?? ed.maxTeams }));
+      const editions = data.editions.filter(eligibleEdition).map(ed => ({ ...ed, capacity: undefined, secretClue: "", maxTeams: capacities.get(ed.id) ?? ed.maxTeams }));
       const seasons = data.seasons.map(({ number, name }) => ({ number, name }));
       res.set("Cache-Control", "no-store").json(req.query.seasons === "1" ? { seasons, editions } : editions);
     } catch (error) {
@@ -158,7 +161,8 @@ export async function registerRoutes(
   // Public Endpoint: Get registered teams for active edition (or specified edition)
   app.get("/api/registrations/active", async (req, res) => {
     try {
-      const editionId = (req.query.editionId as string) || (await activeSchedule(storage)).currentEdition.id;
+      const editionId = (req.query.editionId as string) || (await activeSchedule(storage))?.currentEdition.id;
+      if (!editionId) return res.json({ editionId: null, count: 0, teams: [] });
       const customEventId = customEventIdFromRegistrationKey(editionId);
       if (customEventId && !(await storage.getCustomEvent(customEventId))?.isPublished) return res.status(404).json({ message: "Evenimentul nu a fost găsit." });
       const registeredList = await storage.getRegistrations(editionId);
@@ -190,6 +194,7 @@ export async function registerRoutes(
   app.post("/api/registrations", async (req, res) => {
     try {
       const active = await activeSchedule(storage);
+      if (!active) return res.status(400).json({ message: "Ediție invalidă" });
       const body = {
         ...req.body,
         editionId: req.body.editionId || active.currentEdition.id,
@@ -562,122 +567,7 @@ export async function registerRoutes(
   // 5. WEEKLY PUZZLE PROGRESS ENDPOINTS
   // ==========================================
 
-  // The server clock controls the reset even when a player's device clock is wrong.
-  app.get("/api/puzzles/week", (_req, res) => {
-    const weekIndex = getRealCurrentWeekIndex();
-    const { nextResetAt } = getWeekDateRange(weekIndex);
-    res.set("Cache-Control", "no-store");
-    res.json({ weekIndex, weekId: getPuzzleWeekId(weekIndex), serverTime: new Date().toISOString(), nextResetAt: nextResetAt.toISOString() });
-  });
-
-  // Get team progress for the current Wednesday–Tuesday puzzle week
-  app.get("/api/games/progress/:weekId", async (req, res) => {
-    try {
-      const { weekId } = req.params;
-      const teamId = res.locals.user.teamId as string;
-      if (!teamId || (req.query.teamId && req.query.teamId !== teamId)) return res.status(403).json({ message: "Acces interzis" });
-      if (weekId !== getPuzzleWeekId()) return res.status(409).json({ message: "Săptămâna jocurilor s-a schimbat. Reîncarcă jocurile." });
-      const progressList = await storage.getPuzzleProgress(teamId, weekId);
-
-      const gameTypes = ["WORDLE", "TARGET", "TIMELINE", "CONNECTIONS", "GLOBLE"];
-      const gamesState: Record<string, { isSolved: boolean; data: any; solvedAt: any }> = {};
-
-      gameTypes.forEach((type) => {
-        const found = progressList.find((p) => p.gameType === type);
-        gamesState[type] = {
-          isSolved: !!found?.isSolved,
-          data: found?.data || null,
-          solvedAt: found?.solvedAt || null,
-        };
-      });
-
-      const solvedCount = Object.values(gamesState).filter((g) => g.isSolved).length;
-      const allCompleted = solvedCount === gameTypes.length;
-      const { startDate, endDate } = getWeekDateRange(getRealCurrentWeekIndex());
-      const hasEvent = (await calendar(storage, startDate)).editions.some(edition => {
-        const eventDate = getEditionDateTime(edition);
-        return eventDate >= startDate && eventDate <= endDate;
-      });
-
-      res.set("Cache-Control", "no-store");
-      res.json({
-        teamId,
-        weekId,
-        solvedCount,
-        totalGames: gameTypes.length,
-        allCompleted,
-        secretClueUnlocked: hasEvent && allCompleted,
-        games: gamesState,
-      });
-    } catch (error) {
-      if (error instanceof ZodError) return res.status(400).json({ message: fromZodError(error).message });
-      res.status(500).json({ message: "Eroare la încărcarea progresului jocurilor" });
-    }
-  });
-
-  // Submit puzzle solve / progress
-  app.post("/api/games/progress", async (req, res) => {
-    try {
-      const { teamId, weekId, gameType, isSolved, data } = z.object({
-        teamId: z.string().min(1), weekId: z.string().min(1).max(100),
-        gameType: z.enum(["WORDLE", "TARGET", "TIMELINE", "CONNECTIONS", "GLOBLE"]),
-        isSolved: z.boolean(), data: z.unknown().optional(),
-      }).parse(req.body);
-      if (teamId !== res.locals.user.teamId) return res.status(403).json({ message: "Acces interzis" });
-      if (weekId !== getPuzzleWeekId()) return res.status(409).json({ message: "Săptămâna jocurilor s-a schimbat. Reîncarcă jocurile." });
-      if (gameType === "TARGET" && isSolved) {
-        const submitted = z.object({ moves: z.unknown() }).safeParse(data);
-        if (!submitted.success || !isTargetSolution((await gameContent(getRealCurrentWeekIndex(), req.body.language === "en" ? "en" : "ro")).targetPuzzle, submitted.data.moves)) {
-          return res.status(400).json({ message: "Folosește toate cele trei numere pentru a atinge ținta." });
-        }
-      }
-      const solvedByUserId = req.session.userId;
-      if (!teamId || !weekId || !gameType) {
-        return res.status(400).json({ message: "teamId, weekId și gameType sunt obligatorii" });
-      }
-
-      const result = await storage.savePuzzleProgress({
-        teamId,
-        editionId: weekId,
-        gameType,
-        isSolved: !!isSolved,
-        solvedByUserId: solvedByUserId || null,
-        data: data || null,
-        solvedAt: isSolved ? new Date() : undefined,
-      });
-
-      if (result.isSolved) {
-        try {
-          await notifications.queueGamesCompleted(teamId, weekId);
-          await notifications.deliver(gamesEmailScope(teamId, weekId));
-        } catch {
-          console.error("[Email] Game completion email remains pending for retry.");
-        }
-      }
-      res.json(result);
-    } catch (error) {
-      if (error instanceof ZodError) return res.status(400).json({ message: fromZodError(error).message });
-      console.error("[POST /api/games/progress] Error:", error);
-      res.status(500).json({ message: "Eroare la salvarea progresului jocului" });
-    }
-  });
-
-  // Reset puzzle progress for testing / new session
-  app.post("/api/games/progress/reset", async (req, res) => {
-    try {
-      const { teamId, weekId } = z.object({ teamId: z.string().min(1).max(100), weekId: z.string().min(1).max(100) }).parse(req.body);
-      if (teamId !== res.locals.user.teamId) return res.status(403).json({ message: "Acces interzis" });
-      if (!teamId || !weekId) {
-        return res.status(400).json({ message: "teamId și weekId sunt obligatorii" });
-      }
-      if (weekId !== getPuzzleWeekId()) return res.status(409).json({ message: "Săptămâna jocurilor s-a schimbat. Reîncarcă jocurile." });
-      await storage.resetPuzzleProgress(teamId, weekId);
-      res.json({ message: "Progresul jocurilor a fost resetat la 0/5!" });
-    } catch (error) {
-      if (error instanceof ZodError) return res.status(400).json({ message: fromZodError(error).message });
-      res.status(500).json({ message: "Eroare la resetarea progresului" });
-    }
-  });
+  registerGameRoutes(app, checkAuth);
 
   // ============================================================
   // ADMIN PANEL ROUTES  (all protected by checkAuth middleware)
@@ -701,7 +591,13 @@ export async function registerRoutes(
         group.push(registration);
         registrationsByEdition.set(registration.editionId, group);
       }
+      const games = puzzleSchedule(schedule);
+      const now = Date.now();
+      const next = schedule.filter(ed => eligibleEdition(ed) && +getEditionDateTime(ed) > now)
+        .sort((a,b) => +getEditionDateTime(a) - +getEditionDateTime(b))[0];
       const result = schedule.map(ed => {
+        const weekIndex = games.links.get(ed.id);
+        const week = weekIndex == null ? null : games.week(weekIndex);
         const regs = registrationsByEdition.get(ed.id) ?? [];
         const registeredCount = regs.filter(r => r.status === "CONFIRMED").length;
         const eventDate = getEditionDateTime(ed);
@@ -712,6 +608,8 @@ export async function registerRoutes(
         return {
           ...ed,
           eventDate,
+          upcoming: ed.id === next?.id, linkedWeek: week?.edition ? weekIndex : null,
+          weekConflict: !!week?.conflict, suggestedWeek: games.current(eventDate).weekIndex,
           secretClueEn: clues.get(`${ed.id}:en`) ?? "",
           formattedDate: eventDate.toLocaleString("ro-RO", { timeZone: "Europe/Bucharest", dateStyle: "long", timeStyle: "short" }),
           maxTeams,
@@ -741,17 +639,7 @@ export async function registerRoutes(
     } catch { res.status(400).json({ message: "Introdu un indiciu de 1–2000 de caractere." }); }
   });
 
-  // The clue is requested by the game UI only once all five puzzles are complete.
-  // Like the existing client-authored puzzle answers, this is not an anti-cheat boundary.
-  app.get("/api/editions/:editionId/clue", async (req, res) => {
-    try {
-      const ed = (await calendar(storage)).editions.find(ed => ed.id === req.params.editionId);
-      if (!ed) return res.status(404).json({ message: "Ediție invalidă" });
-      res.set("Cache-Control", "no-store");
-      const translated = req.query.language === "en" ? await storage.getEditionClue(`${ed.id}:en`) : undefined;
-      res.json({ clue: translated || await storage.getEditionClue(ed.id) || ed.secretClue });
-    } catch { res.status(500).json({ message: "Indiciul nu a putut fi încărcat." }); }
-  });
+
 
   app.get("/api/teams/me/registrations", async (_req, res) => {
     try {
@@ -785,7 +673,7 @@ export async function registerRoutes(
   app.get("/api/admin/emails", checkAuth, async (req, res) => {
     try {
       const language = req.query.language === "en" ? "en" as const : "ro" as const;
-      const details = { venue: (await publishedSite(storage)).venue, language, email: "ana@example.com", name: "Ana", teamName: "Echipa Exemplu", memberCount: 4, eventDate: (await activeSchedule(storage)).eventDate, isCaptain: true };
+      const details = { venue: (await publishedSite(storage)).venue, language, email: "ana@example.com", name: "Ana", teamName: "Echipa Exemplu", memberCount: 4, eventDate: (await activeSchedule(storage))?.eventDate ?? new Date(), isCaptain: true };
       const templates = await Promise.all(["confirmation", "waitlist", "reminder", "password-reset", "welcome", "games-completed"].flatMap(kind => {
         const event = ["confirmation", "waitlist", "reminder"].includes(kind);
         return (event ? [true, false] : [true]).map(async isCaptain => {

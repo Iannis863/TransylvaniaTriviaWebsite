@@ -8,7 +8,7 @@ type AdminApi = (method: string, path: string, body?: unknown) => Promise<any>;
 interface AdminData {
   identities: LeaderboardIdentity[];
   teams: { id: string; name: string }[];
-  seasons: { name?: string; id: string; startYear: number; number: number; updatedAt: string; editions: number[] }[];
+  seasons: { name?: string; years: string; id: string; startYear: number; number: number; updatedAt: string; editions: number[] }[];
 }
 interface Preview {
   teams: number; editions: number[]; totalWarnings: number; autoLinked: number;
@@ -102,7 +102,7 @@ export default function AdminLeaderboard({ api, password, selected }: { api: Adm
     <div>
       <div className="mb-3 flex items-center justify-between gap-3"><h3 className="font-semibold text-white">{t("Istoric publicat")}</h3><button className="text-sm text-amber-300 disabled:opacity-40" disabled={busy || loading || !!savingLink} onClick={() => void load()}>{t("Reîncarcă")}</button></div>
       {loading && <p role="status" className="text-sm text-purple-300">{t("Se încarcă…")}</p>}
-      {data?.seasons.slice().sort((a, b) => b.startYear - a.startYear || b.number - a.number).map(item => <p key={item.id} className="mb-2 text-sm text-purple-200">{item.name || t("Sezonul {0} · {1}–{2}", [item.number, item.startYear, item.startYear + 1])} — {t("Ediții: {0}", [item.editions.join(", ")])} · {new Date(item.updatedAt).toLocaleString(locale(), { timeZone: "Europe/Bucharest" })}</p>)}
+      {data?.seasons.slice().sort((a, b) => b.startYear - a.startYear || b.number - a.number).map(item => <p key={item.id} className="mb-2 text-sm text-purple-200">{item.name || t("Sezonul") + " " + item.number} · {item.years} — {t("Ediții: {0}", [item.editions.join(", ")])} · {new Date(item.updatedAt).toLocaleString(locale(), { timeZone: "Europe/Bucharest" })}</p>)}
       {data && !data.seasons.length && <p className="text-sm text-purple-300">{t("Nu există încă rezultate publicate.")}</p>}
     </div>
     <div>

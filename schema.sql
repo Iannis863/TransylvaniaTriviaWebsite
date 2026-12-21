@@ -255,3 +255,17 @@ ALTER TABLE app_team_acquisitions ADD CONSTRAINT app_team_acquisitions_source_ch
     CHECK (source IN ('instagram','tiktok','facebook','youtube','friends','team','posters','venue','google','other','university'));
 ALTER TABLE app_team_acquisitions ADD COLUMN IF NOT EXISTS source_details TEXT
     CHECK (source_details IS NULL OR (source = 'other' AND length(source_details) <= 200 AND length(trim(source_details)) > 0));
+
+-- Optional, short-lived weekly analytics. Replay only clears app_weekly_puzzle_progress.
+CREATE TABLE IF NOT EXISTS app_game_activity (
+    week_id TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('team','solo','guest')),
+    actor_id TEXT NOT NULL,
+    game_type TEXT NOT NULL CHECK (game_type IN ('WORDLE','TARGET','TIMELINE','CONNECTIONS','GLOBLE')),
+    started BOOLEAN NOT NULL DEFAULT FALSE,
+    solved BOOLEAN NOT NULL DEFAULT FALSE,
+    solver_id TEXT,
+    expires_at TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (week_id, kind, actor_id, game_type)
+);
+CREATE INDEX IF NOT EXISTS app_game_expiry ON app_game_activity(expires_at);

@@ -18,11 +18,13 @@ const PrizesSection = lazy(() => import("@/components/PrizesSection"));
 import FooterSection from "@/components/FooterSection";
 
 type ScheduleResponse = Omit<ActiveEditionState, "eventDate"> & {
+  noUpcoming?: boolean;
   eventDate: string;
   website?: Website;
   teams: RegisteredTeamItem[];
   waitingTeams: WaitingTeam[];
   isFull: boolean;
+  canReleaseMore: boolean;
 };
 declare global { interface Window { initialSchedule?: Promise<ScheduleResponse | null> } }
 
@@ -32,8 +34,10 @@ const SECTION_IDS = ["hero", "registration", "games", "leaderboard", "prizes", "
 export default function Home() {
   const { isLoading: isAuthLoading } = useAuth();
   const [activeSection, setActiveSection] = useState("hero");
-  const [scheduleState, setScheduleState] = useState<(ActiveEditionState & { website?: Website }) | null>(null);
-  const website = scheduleState?.website ?? defaultWebsite;
+  const [scheduleState, setScheduleState] = useState<(ActiveEditionState & { website?: Website; canReleaseMore?: boolean }) | null>(null);
+  const [inactiveSite, setInactiveSite] = useState<Website>();
+  const website = scheduleState?.website ?? inactiveSite ?? defaultWebsite;
+  const noEvent = t("Nu sunt programate ediții noi.");
   const language = useLanguage();
   useEffect(() => {
     document.title = "Transilvania Trivia — " + (scheduleState ? renderCopy(website.title, website.venue, language) : t("QUIZ SĂPTĂMÂNAL"));
@@ -74,7 +78,7 @@ export default function Home() {
       const initial = window.initialSchedule;
       delete window.initialSchedule;
       let state = initial ? await initial : null;
-      if (!state?.currentEdition) {
+      if (!state?.currentEdition && !state?.noUpcoming) {
         // Give a transient cold-start failure one more chance before showing Retry.
         if (initial) await new Promise(resolve => setTimeout(resolve, 500));
         if (controller.signal.aborted) return;
@@ -82,6 +86,14 @@ export default function Home() {
         const response = await fetch("/api/schedule/current", { signal });
         if (response.ok) state = await response.json();
       }
+      if (controller.signal.aborted) return;
+      if (state?.noUpcoming) {
+        setInactiveSite(state.website ?? defaultWebsite);
+        setScheduleState(null);
+        setTeamsError(false);
+        return;
+      }
+      setInactiveSite(undefined);
       if (!state?.currentEdition) throw new Error("Registration data unavailable");
       if (controller.signal.aborted) return;
       setIsWaitlistOnly(state.isFull);
@@ -176,7 +188,7 @@ export default function Home() {
         logo={smallLogo(website.logo)}
         activeSection={activeSection}
         onNavigate={handleNavigate}
-        editionLabel={scheduleState ? t("Ediția #{0} • {1}", [scheduleState.editionNumber, shortDate.charAt(0).toLocaleUpperCase(locale()) + shortDate.slice(1)]) : t("Se încarcă…")}
+        editionLabel={scheduleState ? t("Ediția #{0} • {1}", [scheduleState.editionNumber, shortDate.charAt(0).toLocaleUpperCase(locale()) + shortDate.slice(1)]) : inactiveSite ? noEvent : t("Se încarcă…")}
       />
 
       {/* Main Content Sections */}
@@ -190,10 +202,10 @@ export default function Home() {
             registeredCount={registeredTeams.length}
             maxTeams={scheduleState.currentEdition.maxTeams}
           /> : <section className="hero-layout flex flex-col items-center px-4">
-            <SiteLogo src={smallLogo(defaultWebsite.logo)} width={144} height={144} fetchPriority="high"
+            <SiteLogo src={smallLogo(website.logo)} width={144} height={144} fetchPriority="high"
               className="aspect-square h-auto w-[282px] sm:w-[352px] md:w-[422px] lg:w-[440px] object-contain" />
             <h1 className="mt-2 md:mt-3 text-center text-3xl sm:text-5xl font-heading tracking-widest text-gold-gradient">{t("QUIZ SĂPTĂMÂNAL")}</h1>
-            {!teamsError ? <p role="status" className="py-8">{t("Se încarcă…")}</p> :
+            {inactiveSite ? <p className="py-8">{noEvent}</p> : !teamsError ? <p role="status" className="py-8">{t("Se încarcă…")}</p> :
               <button onClick={fetchRegistrations} disabled={isLoadingTeams} className="py-8 text-amber-300 underline">
                 {isLoadingTeams ? t("Se încarcă…") : t("Reîncearcă")}
               </button>}
@@ -201,7 +213,7 @@ export default function Home() {
         </div>
 
         {/* 2. Live Registration Section */}
-        {!scheduleState ? <section id="registration" className="min-h-[700px] py-12 md:py-16 text-center">
+        {inactiveSite ? <section id="registration" className="text-center text-amber-300">{noEvent}</section> : !scheduleState ? <section id="registration" className="min-h-[700px] py-12 md:py-16 text-center">
           {teamsError && <div role="alert"><p>{t("Lista echipelor nu a putut fi actualizată. Încearcă din nou.")}</p>
             <button onClick={fetchRegistrations} className="mt-3 underline">{t("Reîncearcă")}</button></div>}
         </section> : scheduleState.eventDate.getTime() <= Date.now() ? <section id="registration" className="py-12 md:py-16 px-4 text-center text-amber-300">{t("Înscrierile pentru această ediție s-au închis")}</section> : <LiveRegistrationSection
@@ -214,6 +226,7 @@ export default function Home() {
 
         {/* 3. Live Registered Teams Grid */}
         {scheduleState && <RegisteredTeamsGrid
+          canReleaseMore={scheduleState.canReleaseMore}
           teams={registeredTeams}
           waitingTeams={waitingTeams}
           waitlistOnly={isWaitlistOnly}
@@ -231,8 +244,8 @@ export default function Home() {
 
         <LeaderboardSection />
 
-        <Suspense fallback={<div id="prizes" className="min-h-[700px]" />}>
-          {scheduleState ? <PrizesSection website={website} eventDate={scheduleState.eventDate} editionLabel={editionLabel} /> : <div id="prizes" className="min-h-[700px]" />}
+        <Suspense fallback={<div id="prizes" className={inactiveSite ? "" : "min-h-[700px]"} />}>
+          {scheduleState ? <PrizesSection website={website} eventDate={scheduleState.eventDate} editionLabel={editionLabel} /> : <div id="prizes" className={inactiveSite ? "" : "min-h-[700px]"} />}
         </Suspense>
         <Suspense fallback={<div id="rulebook" className="min-h-[700px]" />}> <RulebookSection /></Suspense>
 

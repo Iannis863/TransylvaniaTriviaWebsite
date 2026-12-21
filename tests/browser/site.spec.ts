@@ -402,7 +402,8 @@ test('server clock resets completed games, changes puzzles, and clears unfinishe
   await page.clock.install({ time: before });
   await page.route('**/api/puzzles/week', async route => {
     const index = getRealCurrentWeekIndex(serverTime);
-    await route.fulfill({ json: { weekIndex: index, weekId: getPuzzleWeekId(index), serverTime: serverTime.toISOString(), nextResetAt: getWeekDateRange(index).nextResetAt.toISOString() } });
+    const { edition } = await (await page.request.get('/api/puzzles/content/'+index)).json();
+    await route.fulfill({ json: { weekIndex: index, edition, weekId: getPuzzleWeekId(index), serverTime: serverTime.toISOString(), nextResetAt: getWeekDateRange(index).nextResetAt.toISOString() } });
   });
   await page.route('**/api/games/progress/*', async route => {
     const weekId = new URL(route.request().url()).pathname.split('/').pop();

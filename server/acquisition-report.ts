@@ -1,6 +1,6 @@
 import type { AcquisitionReport } from "../shared/acquisition.js";
 import { customEventRegistrationKey } from "../shared/custom-events.js";
-import { calendar } from "./calendar.js";
+import { calendar, seasonYears } from "./calendar.js";
 import { acquisitionName, isCompletedSource } from "./acquisition-identity.js";
 import type { IStorage } from "./storage.js";
 
@@ -9,8 +9,9 @@ export async function acquisitionReport(storage: IStorage, season = "", edition 
     storage.getRegistrations(), storage.getAcquisitions(), calendar(storage), storage.getCustomEvents(),
   ]);
   const editions = new Map<string, AcquisitionReport["editions"][number]>();
+  const years = new Map(schedule.seasons.map(s => [s.number, seasonYears(schedule, s.number)]));
   for (const ed of schedule.editions) {
-    const year = schedule.seasons.find(s => s.number === ed.seasonNumber)?.startYear;
+    const year = years.get(ed.seasonNumber) ?? seasonYears(schedule, ed.seasonNumber);
     const label = `Sezonul ${ed.seasonNumber} (${year})`;
     editions.set(ed.id, { id: ed.id, season: label, label: `${label} · Ediția ${ed.editionNumber}` });
   }

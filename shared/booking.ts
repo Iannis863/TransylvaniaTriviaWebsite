@@ -46,3 +46,9 @@ export const reservationLabels = {
   WAITLISTED: "Pe lista de așteptare",
   CANCELLED: "Anulată",
 } as const;
+
+export function canReleaseMore(capacity: number, policy: CapacityRules | number) {
+  return typeof policy !== "number" && validThresholds(policy) &&
+    ((capacity < policy.second && policy.secondAt <= capacity) ||
+     (capacity < policy.third && policy.thirdAt <= capacity));
+}

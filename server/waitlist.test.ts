@@ -143,7 +143,7 @@ test("API keeps waitlist contacts private, protects approvals, previews real tem
   assert.equal((await request("/api/admin/editions/s1-e1/clue", "PATCH", { clue })).status, 401);
   assert.equal((await request("/api/admin/editions/s1-e1/clue", "PATCH", { clue }, admin)).status, 200);
   assert.equal(await storage.getEditionClue("s1-e1"), clue);
-  assert.equal((await request("/api/editions/s1-e1/clue")).body.clue, clue);
+  assert.ok([403,404].includes((await request("/api/editions/s1-e1/clue")).status));
   assert.notEqual((await request("/api/editions/s1-e2/clue")).body.clue, clue);
   assert.equal((await request("/api/admin/editions/s1-e1/clue", "PATCH", { clue: " " }, admin)).status, 400);
   assert.equal((await request("/api/admin/editions/unknown/clue", "PATCH", { clue }, admin)).status, 400);

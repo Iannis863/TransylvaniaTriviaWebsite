@@ -1,5 +1,5 @@
 import { countryCode } from "@/lib/country-code";
-import { t, getLanguage } from "@/lib/i18n";
+import { t } from "@/lib/i18n";
 import { Component, type ReactNode, useState, useEffect, useRef, useMemo } from "react";
 import { Badge } from "@/components/ui/badge";
 import { CheckCircle2, Globe2 } from "lucide-react";
@@ -29,6 +29,7 @@ function supportsWebGL() {
 
 interface GlobleGameProps {
   weeklyData: WeeklyGameData;
+  onStart: () => void;
   onSolve: (data: any) => void;
   isAlreadySolved?: boolean;
   isActive?: boolean;
@@ -104,7 +105,7 @@ const getCentroid = (geometry: any) => {
   return { lat: latSum / pts, lng: lonSum / pts };
 };
 
-export default function GlobleGame({ weeklyData, onSolve, isAlreadySolved = false, isActive = true }: GlobleGameProps) {
+export default function GlobleGame({ weeklyData, onStart, onSolve, isAlreadySolved = false, isActive = true }: GlobleGameProps) {
   const { toast } = useToast();
   const [countries, setCountries] = useState<any[]>([]);
   const [guesses, setGuesses] = useState<any[]>([]);
@@ -149,13 +150,13 @@ export default function GlobleGame({ weeklyData, onSolve, isAlreadySolved = fals
             ...f,
             properties: { ...f.properties, ISO_A3: iso },
             centroid: getCentroid(f.geometry),
-            name: getLanguage() === "en" ? admin : translatedName
+            name: weeklyData.language === "en" ? admin : translatedName
           };
         });
         setCountries(enhanced);
       }).catch(() => { if (!controller.signal.aborted) setLoadError(true); });
     return () => controller.abort();
-  }, [loadAttempt]);
+  }, [loadAttempt, weeklyData.language]);
 
   const targetCountry = useMemo(() => countries.find(c => c.properties.ISO_A3 === targetIso), [countries, targetIso]);
 
@@ -194,7 +195,7 @@ export default function GlobleGame({ weeklyData, onSolve, isAlreadySolved = fals
     if (country.properties.ISO_A3 === targetIso) {
       setIsWon(true);
       toast({ title: t("🎉 Corect!"), description: t("Țara este {0}!", [targetCountry.name]) });
-      onSolve({ completed: true });
+      onSolve({ country: country.properties.ISO_A3 });
     }
   };
 
@@ -257,7 +258,7 @@ export default function GlobleGame({ weeklyData, onSolve, isAlreadySolved = fals
           <Input
             aria-label={t("Numele țării")}
             value={currentGuess}
-            onChange={(e) => setCurrentGuess(e.target.value)}
+            onChange={e => { if (e.target.value.trim()) onStart(); setCurrentGuess(e.target.value); }}
             placeholder={t("Numele țării (ex: Franța, România)...")}
             className="bg-purple-950/60 border-purple-700 text-white placeholder:text-purple-400/50"
             autoComplete="off"
@@ -284,7 +285,7 @@ export default function GlobleGame({ weeklyData, onSolve, isAlreadySolved = fals
           <div key={g.properties.ISO_A3} className="w-full p-2.5 rounded-lg bg-purple-950/40 border border-purple-800/40 text-sm flex items-center justify-between shadow-inner">
             <span className="font-bold text-purple-200">{g.name}</span>
             <div className="flex items-center gap-3">
-              <span className="font-mono text-amber-400/80">{Math.round(g.dist).toLocaleString()} km</span>
+              <span className="font-mono text-amber-400/80">{Math.round(g.dist).toLocaleString(weeklyData.language === "en" ? "en-GB" : "ro-RO")} km</span>
               <span className="text-lg">{getArrow(g.heading)}</span>
             </div>
           </div>

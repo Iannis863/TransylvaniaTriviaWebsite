@@ -6,12 +6,12 @@ import { useToast } from "@/hooks/use-toast";
 import { motion } from "framer-motion";
 import VALID_WORDS from "./valid-words.json";
 import ENGLISH_WORDS from "./valid-words-en.json";
-import { getLanguage } from "@/lib/i18n";
 import type { WeeklyGameData } from "../../lib/weeklyGames";
 import { scoreWordleGuess } from "@shared/wordle";
 
 interface WordleGameProps {
   weeklyData: WeeklyGameData;
+  onStart: () => void;
   onSolve: (data: any) => void;
   isAlreadySolved?: boolean;
   isActive?: boolean;
@@ -20,7 +20,7 @@ interface WordleGameProps {
 const WORD_LENGTH = 5;
 
 
-export default function WordleGame({ weeklyData, onSolve, isAlreadySolved = false, isActive = true }: WordleGameProps) {
+export default function WordleGame({ weeklyData, onStart, onSolve, isAlreadySolved = false, isActive = true }: WordleGameProps) {
   const TARGET_WORD = weeklyData.wordleWord;
   const { toast } = useToast();
   const [guesses, setGuesses] = useState<string[]>(isAlreadySolved ? [TARGET_WORD] : []);
@@ -46,6 +46,7 @@ export default function WordleGame({ weeklyData, onSolve, isAlreadySolved = fals
     } else if (char === "⌫" || char === "BACKSPACE") {
       setCurrentGuess((prev) => prev.slice(0, -1));
     } else if (currentGuess.length < WORD_LENGTH && /^[A-Za-z]$/.test(char)) {
+      onStart();
       setCurrentGuess((prev) => (prev + char).toUpperCase());
     }
   };
@@ -56,7 +57,7 @@ export default function WordleGame({ weeklyData, onSolve, isAlreadySolved = fals
       return;
     }
 
-    if (currentGuess !== TARGET_WORD && !(getLanguage() === "en" ? ENGLISH_WORDS : VALID_WORDS).includes(currentGuess)) {
+    if (currentGuess !== TARGET_WORD && !(weeklyData.language === "en" ? ENGLISH_WORDS : VALID_WORDS).includes(currentGuess)) {
       triggerInvalidShake(t("Cuvânt invalid"), t("Acest cuvânt nu există în dicționarul nostru."));
       return;
     }

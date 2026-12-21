@@ -1,4 +1,4 @@
-import { t, useLanguage } from "@/lib/i18n";
+import { t, locale } from "@/lib/i18n";
 import { useState, useEffect, useRef, lazy, Suspense } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { useQuery } from "@tanstack/react-query";
@@ -23,20 +23,21 @@ const TimelineGame = lazy(() => import("./games/TimelineGame"));
 const ConnectionsGame = lazy(() => import("./games/ConnectionsGame"));
 const GlobleGame = lazy(() => import("./games/GlobleGame"));
 import type { WeeklyGameData } from "@/lib/weeklyGames";
-import { getPuzzleWeekId } from "@/lib/weeklyEngine";
+import { gameTypes, type WeekView } from "@shared/puzzle-week";
+import { localGames } from "@/lib/local-games";
 import { usePuzzleWeek } from "@/hooks/use-puzzle-week";
 import SecretClueModal from "./games/SecretClueModal";
 
-type PuzzleContent = WeeklyGameData & { edition: { id: string; seasonNumber: number; editionNumber: number } | null };
+type PuzzleContent = WeeklyGameData & WeekView;
 
 export default function MiniGamesHub() {
-  const { user, team } = useAuth();
+  const { user, team, isLoading } = useAuth();
   const week = usePuzzleWeek();
-  const language = useLanguage();
   const content = useQuery<PuzzleContent>({
-    queryKey: ["games-content", week.weekIndex, language],
+    queryKey: ["games-content", week.weekIndex],
+    enabled: week.weekIndex !== undefined,
     queryFn: async () => {
-      const response = await fetch(`/api/puzzles/content/${week.weekIndex}?language=${language}`, { signal: AbortSignal.timeout?.(12000) });
+      const response = await fetch(`/api/puzzles/content/${week.weekIndex}`, { signal: AbortSignal.timeout?.(12000) });
       if (!response.ok) throw new Error();
       return response.json();
     },
@@ -57,14 +58,19 @@ export default function MiniGamesHub() {
     const timer = window.setTimeout(warmGames, 1800);
     return () => { observer.disconnect(); clearTimeout(timer); };
   }, [!!content.data, nearGames]);
-  if (!content.data) return <section id="games" className="min-h-[700px] py-12 md:py-16 text-center text-purple-200">
-    {content.isError ? <button onClick={() => content.refetch()}>{t("Reîncearcă")}</button> : <GameLoading />}
+  if (isLoading || week.weekIndex === undefined || !content.data) return <section id="games" className="min-h-[700px] py-12 md:py-16 text-center text-purple-200">
+    {content.isError || week.error ? <button onClick={() => week.error ? window.dispatchEvent(new Event("online")) : content.refetch()}>{t("Reîncearcă")}</button> : <GameLoading />}
   </section>;
   // Remount every game, its guesses, and its completion state together on a week/account change.
-  return <WeeklyGames nearGames={nearGames} weeklyData={content.data} key={`${week.weekIndex}:${week.isPreview}:${user?.id ?? "guest"}:${team?.id ?? "none"}`} {...week} />;
+  const live = !week.isPreview && week.clock ? week.clock : content.data;
+  return <WeeklyGames nearGames={nearGames} weeklyData={{ ...content.data, edition: live.edition, nextResetAt: live.nextResetAt, hasEvent: !!live.edition }}
+    analytics={!!week.clock?.analyticsEnabled} weekIndex={week.weekIndex} isPreview={week.isPreview} key={`${week.weekIndex}:${week.isPreview}:${user?.id ?? "guest"}:${team?.id ?? "none"}`} />;
 }
 
-function WeeklyGames({ weekIndex, isPreview, weeklyData, nearGames }: { nearGames: boolean; weekIndex: number; isPreview: boolean; weeklyData: PuzzleContent }) {
+export function WeeklyGames({ analytics, weekIndex, isPreview, weeklyData, nearGames, closePreview }: {
+  analytics: boolean; nearGames: boolean; weekIndex: number; isPreview: boolean;
+  weeklyData: PuzzleContent; closePreview?: () => void;
+}) {
   const { edition } = weeklyData;
   const { user, team } = useAuth();
   const { toast } = useToast();
@@ -77,8 +83,19 @@ function WeeklyGames({ weekIndex, isPreview, weeklyData, nearGames }: { nearGame
   const [isClueModalOpen, setIsClueModalOpen] = useState(false);
   const [isResetting, setIsResetting] = useState(false);
   const [isResetDialogOpen, setIsResetDialogOpen] = useState(false);
-  const language = useLanguage();
-  const weekId = getPuzzleWeekId(weekIndex);
+  const { language } = weeklyData;
+  const { weekId } = weeklyData;
+  const [local] = useState(() => isPreview || team ? null : localGames(weekId, user?.id));
+  const started = useRef(new Set<string>());
+  function start(gameType: string) {
+    if (!analytics || isPreview || started.current.has(gameType)) return;
+    started.current.add(gameType);
+    void fetch("/api/puzzles/play", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ teamId: team?.id, guestId: local?.guestId(), weekId, gameType, isSolved: false }),
+    }).then(response => { if (!response.ok) started.current.delete(gameType); })
+      .catch(() => started.current.delete(gameType));
+  }
   const [resetVersion, setResetVersion] = useState(0);
   const mounted = useRef(true);
   const progressRequest = useRef(0);
@@ -92,13 +109,8 @@ function WeeklyGames({ weekIndex, isPreview, weeklyData, nearGames }: { nearGame
   }, []);
 
   // Solved state per game type (collaborative progress)
-  const [solvedGames, setSolvedGames] = useState<Record<string, boolean>>({
-    WORDLE: false,
-    TARGET: false,
-    TIMELINE: false,
-    CONNECTIONS: false,
-    GLOBLE: false,
-  });
+  const [solvedGames, setSolvedGames] = useState<Record<string, boolean>>(() =>
+    Object.fromEntries(gameTypes.map(type => [type, !!local?.receipts()[type]])));
 
   const [isLoadingProgress, setIsLoadingProgress] = useState(true);
 
@@ -144,40 +156,47 @@ function WeeklyGames({ weekIndex, isPreview, weeklyData, nearGames }: { nearGame
   useEffect(() => {
     fetchProgress();
     if (isPreview || !team) return;
-    const timer = setInterval(() => fetchProgress(true), 15000);
-    return () => clearInterval(timer);
+    const refresh = () => { if (!document.hidden) void fetchProgress(true); };
+    const timer = setInterval(refresh, 5000);
+    window.addEventListener("focus", refresh);
+    window.addEventListener("online", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener("online", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
   }, [weekId, team?.id, isPreview]);
 
   const handleGameSolved = async (gameType: string, payloadData: any) => {
     if (!mounted.current || isResetting || pendingSaves.current.has(gameType)) return;
     setSolvedGames((prev) => ({ ...prev, [gameType]: true }));
 
-    // Don't save to the backend if not logged in or not in a team
     if (isPreview) return;
-    if (!user || !team) {
-      toast({ title: t("Progres nesalvat (Mod Guest)"), description: t("Progresul tău este local. Loghează-te și intră într-o echipă pentru a-l salva.") });
-      return;
-    }
-
     pendingSaves.current.add(gameType);
     setSavingCount(pendingSaves.current.size);
     ++progressVersion.current;
     try {
-      const response = await fetch("/api/games/progress", {
+      const response = await fetch(team ? "/api/games/progress" : "/api/puzzles/play", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          teamId: team.id,
-          weekId, language,
+          teamId: team?.id, guestId: local?.guestId(),
+          weekId,
           gameType,
           isSolved: true,
-          solvedByUserId: user.id,
           data: payloadData,
         }),
       });
       if (!response.ok) throw new Error(t("Progresul nu a putut fi salvat"));
+      if (local) {
+        const { receipt } = await response.json();
+        if (!receipt) throw new Error();
+        if (mounted.current) local.save(gameType, receipt);
+      }
       pendingSaves.current.delete(gameType);
-      await fetchProgress(true);
+      if (team) await fetchProgress(true);
     } catch (err) {
       console.error("Error saving puzzle solve:", err);
       if (!mounted.current) return;
@@ -194,6 +213,7 @@ function WeeklyGames({ weekIndex, isPreview, weeklyData, nearGames }: { nearGame
     if (isResetting || pendingSaves.current.size > 0) return;
     ++progressVersion.current;
     if (!user || !team || isPreview) {
+      local?.reset();
       setSolvedGames({
         WORDLE: false,
         TARGET: false,
@@ -234,16 +254,20 @@ function WeeklyGames({ weekIndex, isPreview, weeklyData, nearGames }: { nearGame
   };
 
   const solvedCount = Object.values(solvedGames).filter(Boolean).length;
-  const allSolved = solvedCount === 5 && savingCount === 0;
+  const allSolved = solvedCount === 5 && savingCount === 0 && !progressError;
   const clueQuery = useQuery<{ clue: string }>({
-    queryKey: ["edition-clue", edition?.id, language],
-    enabled: allSolved && savingCount === 0 && !!edition,
+    queryKey: ["edition-clue", weekId, edition?.id, language, user?.id, team?.id, resetVersion, isPreview],
+    enabled: allSolved && !isPreview && !!edition && !progressError,
     queryFn: async () => {
-      const response = await fetch(`/api/editions/${edition!.id}/clue?language=${language}`);
+      const response = await fetch(`/api/editions/${edition!.id}/clue`, {
+        cache: "no-store",
+        headers: local ? { "X-Guest-Id": local.guestId() ?? "",
+          "X-Game-Receipts": gameTypes.map(type => local.receipts()[type]).join(",") } : {},
+      });
       if (!response.ok) throw new Error(t("Indiciul nu a putut fi încărcat."));
       return response.json();
     },
-    refetchInterval: 30000,
+    refetchInterval: 15000, retry: false, gcTime: 0,
     refetchOnWindowFocus: true,
     staleTime: 0,
   });
@@ -272,14 +296,19 @@ function WeeklyGames({ weekIndex, isPreview, weeklyData, nearGames }: { nearGame
             {weeklyData.hasEvent
               ? t("Finalizarea completă (5/5) dezvăluie indiciul despre runda secretă a evenimentului din această săptămână.")
               : t("În această săptămână nu avem eveniment, așa că jocurile sunt doar pentru antrenament, fără un indiciu secret.")}{" "}
-             {t("Jocuri noi în fiecare miercuri, la 00:00 (ora României).")} </p>
+             {t("Jocuri noi {0} (ora României).", [new Date(weeklyData.nextResetAt).toLocaleString(locale(), {
+               timeZone: "Europe/Bucharest", weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+             })])} </p>
         </div>
 
         {isPreview && (
           <p className="mb-6 text-center text-sm text-amber-300">
              {t("Previzualizare: săptămâna")} {weekIndex}{t(". Progresul echipei nu este modificat.")}{" "}
-            <button className="underline" onClick={() => { sessionStorage.removeItem("admin_preview_week"); window.dispatchEvent(new Event("storage")); }}>
-               {t("Revino la săptămâna curentă")} </button>
+            <button className="underline" onClick={closePreview ?? (() => {
+              sessionStorage.removeItem("admin_preview_week");
+              window.dispatchEvent(new Event("storage"));
+            })}>
+              {closePreview ? t("Închide") : t("Revino la săptămâna curentă")}</button>
           </p>
         )}
 
@@ -304,7 +333,7 @@ function WeeklyGames({ weekIndex, isPreview, weeklyData, nearGames }: { nearGame
                   </div>
                   <div className="font-heading text-2xl sm:text-3xl text-white mt-0.5">
                     {solvedCount}  {t("DIN 5 JOCURI COMPLETATE")} </div>
-                  {weeklyData.hasEvent && (
+                  {!isPreview && weeklyData.hasEvent && (
                     <div className="text-xs text-amber-300/90 font-medium mt-1">
                       {allSolved
                         ? t("✨ Toate cheile au fost obținute! Lacătul este descuiat.")
@@ -316,7 +345,7 @@ function WeeklyGames({ weekIndex, isPreview, weeklyData, nearGames }: { nearGame
 
               {/* Action Buttons */}
               <div className="flex flex-col sm:flex-row items-center gap-3 w-full md:w-auto">
-                {weeklyData.hasEvent && (
+                {!isPreview && weeklyData.hasEvent && (
                   <Button
                     onClick={() => setIsClueModalOpen(true)}
                     className={allSolved
@@ -396,7 +425,7 @@ function WeeklyGames({ weekIndex, isPreview, weeklyData, nearGames }: { nearGame
                 <span className="animate-spin mr-2 w-6 h-6 border-2 border-purple-500 border-t-transparent rounded-full" />
                  {t("Se încarcă progresul echipei...")} </div>
             ) : (
-              <Tabs key={`${resetVersion}:${language}:${JSON.stringify(weeklyData)}`} value={activeGameTab} onValueChange={selectGame} className="w-full">
+              <Tabs key={`${resetVersion}:${language}:${JSON.stringify([weeklyData.wordleWord,weeklyData.targetPuzzle,weeklyData.timelineEvents,weeklyData.connectionsGroups,weeklyData.globleTarget])}`} value={activeGameTab} onValueChange={selectGame} className="w-full">
 
                 <TabsList className="w-full grid grid-cols-2 sm:grid-cols-5 bg-purple-950/80 border border-purple-700/50 p-1.5 rounded-2xl mb-8 h-auto gap-1 sm:gap-2 items-center justify-center">
                   {gamesConfig.map((g) => {
@@ -425,6 +454,7 @@ function WeeklyGames({ weekIndex, isPreview, weeklyData, nearGames }: { nearGame
                   isActive={activeGameTab === "wordle"}
                   weeklyData={weeklyData}
                   key={String(solvedGames["WORDLE"])}
+                  onStart={() => start("WORDLE")}
                   onSolve={(data) => handleGameSolved("WORDLE", data)}
                   isAlreadySolved={solvedGames["WORDLE"]}
                 />
@@ -439,6 +469,7 @@ function WeeklyGames({ weekIndex, isPreview, weeklyData, nearGames }: { nearGame
                 <TargetGame
                   weeklyData={weeklyData}
                   key={String(solvedGames["TARGET"])}
+                  onStart={() => start("TARGET")}
                   onSolve={(data) => handleGameSolved("TARGET", data)}
                   isAlreadySolved={solvedGames["TARGET"]}
                 />
@@ -454,6 +485,7 @@ function WeeklyGames({ weekIndex, isPreview, weeklyData, nearGames }: { nearGame
                 <TimelineGame
                   weeklyData={weeklyData}
                   key={String(solvedGames["TIMELINE"])}
+                  onStart={() => start("TIMELINE")}
                   onSolve={(data) => handleGameSolved("TIMELINE", data)}
                   isAlreadySolved={solvedGames["TIMELINE"]}
                 />
@@ -468,6 +500,7 @@ function WeeklyGames({ weekIndex, isPreview, weeklyData, nearGames }: { nearGame
                 <ConnectionsGame
                   weeklyData={weeklyData}
                   key={String(solvedGames["CONNECTIONS"])}
+                  onStart={() => start("CONNECTIONS")}
                   onSolve={(data) => handleGameSolved("CONNECTIONS", data)}
                   isAlreadySolved={solvedGames["CONNECTIONS"]}
                 />
@@ -483,6 +516,7 @@ function WeeklyGames({ weekIndex, isPreview, weeklyData, nearGames }: { nearGame
                   isActive={activeGameTab === "globle"}
                   weeklyData={weeklyData}
                   key={String(solvedGames["GLOBLE"])}
+                  onStart={() => start("GLOBLE")}
                   onSolve={(data) => handleGameSolved("GLOBLE", data)}
                   isAlreadySolved={solvedGames["GLOBLE"]}
                 />
@@ -498,10 +532,10 @@ function WeeklyGames({ weekIndex, isPreview, weeklyData, nearGames }: { nearGame
       </div>
 
       {/* Secret Clue Card Modal (Strictly gated) */}
-      {weeklyData.hasEvent && <SecretClueModal
+      {!isPreview && weeklyData.hasEvent && <SecretClueModal
         isOpen={isClueModalOpen}
         onClose={() => setIsClueModalOpen(false)}
-        secretClue={clueQuery.data?.clue ? t(clueQuery.data.clue) : (clueQuery.isError ? t("Indiciul nu a putut fi încărcat. Reîncearcă în câteva momente.") : t("Se încarcă indiciul…"))}
+        secretClue={allSolved && !progressError && !clueQuery.isError && clueQuery.data?.clue ? clueQuery.data.clue : (clueQuery.isError ? t("Indiciul nu a putut fi încărcat. Reîncearcă în câteva momente.") : t("Se încarcă indiciul…"))}
         seasonNumber={edition?.seasonNumber ?? 0}
         editionNumber={edition?.editionNumber ?? 0}
         solvedCount={solvedCount}

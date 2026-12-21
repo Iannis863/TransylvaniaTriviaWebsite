@@ -1,8 +1,7 @@
 import { useSyncExternalStore } from "react";
 import english from "./locales/en.json";
 export type Language = "ro" | "en";
-export const publicMultilingual = import.meta.env?.VITE_PUBLIC_MULTILINGUAL === "true";
-const canSwitchLanguage = () => publicMultilingual || typeof window === "undefined" || /^\/admin\/?$/i.test(window.location.pathname);
+const canSwitchLanguage = () => typeof window === "undefined" || /^\/admin\/?$/i.test(window.location.pathname);
 let language: Language = "ro";
 const listeners = new Set<() => void>();
 export const getLanguage = (): Language => canSwitchLanguage() ? language : "ro";

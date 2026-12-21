@@ -16,6 +16,7 @@ export function reminderIsDue(registration: Registration, now = new Date()): boo
 let running: Promise<{ sent: number; failed: number }> | undefined;
 export function runNotifications(now = new Date()) {
   if (running) return running;
+  const started = Date.now();
   running = (async () => {
     const registrations = await storage.getRegistrations();
     for (const registration of registrations) {
@@ -35,10 +36,11 @@ export function runNotifications(now = new Date()) {
     const due = registrations.filter(registration => reminderIsDue(registration, now));
     for (const registration of due) await notifications.queue(registration, "reminder");
     await notifications.queuePendingAccountEmails(now);
-    const result = await notifications.deliver(undefined, now);
+    const result = await notifications.deliver(undefined, new Date(+now + Date.now() - started));
     for (const registration of due) {
       if (await notifications.reminderComplete(registration.id)) await storage.markReminderSent(registration.id);
     }
+    await storage.expireActivity(now);
     return result;
   })().finally(() => { running = undefined; });
   return running;

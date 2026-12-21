@@ -1,27 +1,18 @@
 import { publishedSite } from "./website.js";
 import { emailCopy } from "./email-copy.js";
-import { calendar } from "./calendar.js";
+import { activeGameWeek } from "./calendar.js";
 import { randomUUID } from "node:crypto";
 import { customEventIdFromRegistrationKey, customEventRegistrationKey } from "../shared/custom-events.js";
 import type { Registration, User } from "../shared/schema.js";
 import { getFullSchedule, getEditionDateTime } from "../shared/schedule.js";
 import { bucharestParts } from "../shared/event-time.js";
-import { getPuzzleWeekId, getRealCurrentWeekIndex, getWeekDateRange } from "../shared/puzzle-week.js";
+import { gameTypes as GAME_TYPES } from "../shared/puzzle-week.js";
 import { pool } from "./db.js";
 import { storage, type IStorage } from "./storage.js";
 import { buildWaitlistAlert, CONTACT_EMAIL, buildEventEmail, buildWelcomeEmail, buildGamesCompletedEmail, sendEmail, type EmailKind, type EmailPayload, type EmailResult } from "./email.js";
 
-const GAME_TYPES = ["WORDLE", "TARGET", "TIMELINE", "CONNECTIONS", "GLOBLE"];
 export const welcomeEmailScope = (userId: string) => `welcome:${userId}`;
 export const gamesEmailScope = (teamId: string, weekId: string) => `games:${teamId}:${weekId}`;
-
-async function eventInPuzzleWeek(source: IStorage, now: Date) {
-  const { startDate, endDate } = getWeekDateRange(getRealCurrentWeekIndex(now));
-  return (await calendar(source, startDate)).editions.some(edition => {
-    const date = getEditionDateTime(edition);
-    return date >= startDate && date <= endDate;
-  });
-}
 
 export interface Recipient { email: string; name: string; isCaptain: boolean; }
 export async function getRegistrationRecipients(registration: Registration, source: IStorage = storage): Promise<Recipient[]> {
@@ -73,14 +64,16 @@ export class NotificationService {
       await this.database.query(`INSERT INTO app_email_deliveries (id, registration_id, scope_key, user_id, team_id, week_id, kind, email, payload, event_date)
         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (scope_key, kind, email) DO UPDATE
         SET event_date = EXCLUDED.event_date, payload = EXCLUDED.payload, cancelled_at = NULL
-        WHERE EXCLUDED.kind = 'waitlist-admin' AND app_email_deliveries.sent_at IS NULL
-          AND app_email_deliveries.event_date <> EXCLUDED.event_date`,
+        WHERE EXCLUDED.kind IN ('waitlist-admin','games-completed') AND app_email_deliveries.sent_at IS NULL
+          AND (app_email_deliveries.event_date <> EXCLUDED.event_date OR
+            (EXCLUDED.kind = 'games-completed' AND app_email_deliveries.cancelled_at IS NOT NULL))`,
       [delivery.id, delivery.registrationId, delivery.scopeKey, delivery.userId, delivery.teamId, delivery.weekId, delivery.kind, delivery.email, delivery.payload, delivery.eventDate]);
     } else {
       const key = `${delivery.scopeKey}:${delivery.kind}:${delivery.email}`;
       const existing = this.deliveries.get(key);
       if (!existing) this.deliveries.set(key, delivery);
-      else if (delivery.kind === "waitlist-admin" && !existing.sentAt && +existing.eventDate !== +delivery.eventDate) {
+      else if (!existing.sentAt && ((delivery.kind === "waitlist-admin" && +existing.eventDate !== +delivery.eventDate) ||
+        (delivery.kind === "games-completed" && (existing.cancelledAt || +existing.eventDate !== +delivery.eventDate)))) {
         Object.assign(existing, { eventDate: delivery.eventDate, payload: delivery.payload, cancelledAt: null });
       }
     }
@@ -98,19 +91,29 @@ export class NotificationService {
   }
 
   async queueGamesCompleted(teamId: string, weekId: string, now = new Date()) {
-    if (weekId !== getPuzzleWeekId(getRealCurrentWeekIndex(now)) || !await eventInPuzzleWeek(this.source, now)) return;
+    const week = await activeGameWeek(this.source, now);
+    if (weekId !== week.weekId || !week.edition) return;
     const progress = await this.source.getPuzzleProgress(teamId, weekId);
     if (!GAME_TYPES.every(type => progress.some(item => item.gameType === type && item.isSolved))) return;
     const team = await this.source.getTeam(teamId);
     if (!team) return;
     const members = await this.source.getTeamMembers(teamId);
+    const scope = gamesEmailScope(teamId, weekId);
+    // Keep the existing unique delivery key, also deduplicate users who edited their email.
+    const sent = this.database
+      ? (await this.database.query<{ userId: string }>(
+        "SELECT user_id AS \"userId\" FROM app_email_deliveries WHERE scope_key = $1 AND kind = 'games-completed' AND sent_at IS NOT NULL", [scope]
+      )).rows
+      : Array.from(this.deliveries.values()).filter(item => item.scopeKey === scope && item.sentAt);
+    const notified = new Set(sent.map(item => item.userId));
     for (const member of members) {
+      if (notified.has(member.id)) continue;
       const email = member.email.trim().toLowerCase();
       await this.enqueue({
-        id: randomUUID(), registrationId: null, scopeKey: gamesEmailScope(teamId, weekId), userId: member.id, teamId, weekId,
+        id: randomUUID(), registrationId: null, scopeKey: scope, userId: member.id, teamId, weekId,
         kind: "games-completed", email,
         payload: buildGamesCompletedEmail({ copy: await emailCopy(this.source, "games-completed", member.language, { name: member.name, teamName: team.name }), email, name: member.name, teamName: team.name, language: member.language === "en" ? "en" : "ro" }),
-        eventDate: getWeekDateRange(getRealCurrentWeekIndex(now)).nextResetAt,
+        eventDate: week.nextResetAt,
         sentAt: null, lockedUntil: null, cancelledAt: null, lastAttemptAt: null, lastError: null,
       });
     }
@@ -119,8 +122,8 @@ export class NotificationService {
   // Recover notifications if a request ended after saving the account or final solve.
   async queuePendingAccountEmails(now = new Date()) {
     for (const user of await this.source.getUsersPendingWelcome()) await this.queueWelcome(user);
-    if (!await eventInPuzzleWeek(this.source, now)) return;
-    const weekId = getPuzzleWeekId(getRealCurrentWeekIndex(now));
+    const { edition, weekId } = await activeGameWeek(this.source, now);
+    if (!edition) return;
     for (const team of await this.source.getAllTeams()) await this.queueGamesCompleted(team.id, weekId, now);
   }
 
@@ -178,6 +181,7 @@ export class NotificationService {
   }
 
   async deliver(scopeKey?: string, now = new Date(), deadline = Date.now() + 240000): Promise<{ sent: number; failed: number }> {
+    const start = Date.now();
     let pending: Delivery[];
     if (this.database) {
       // A lease prevents concurrent cron workers from sending the same recipient at once.
@@ -202,7 +206,7 @@ export class NotificationService {
         else item.lockedUntil = null;
         continue;
       }
-      if (!await this.deliveryIsRelevant(item, now)) {
+      if (!await this.deliveryIsRelevant(item, new Date(+now + Date.now() - start))) {
         if (this.database) await this.database.query("UPDATE app_email_deliveries SET cancelled_at = $2, locked_until = NULL, last_error = 'Recipient or notification status changed' WHERE id = $1", [item.id, now]);
         else { item.cancelledAt = now; item.lockedUntil = null; item.lastError = "Recipient or notification status changed"; }
         continue;
@@ -250,8 +254,9 @@ export class NotificationService {
     const user = item.userId ? await this.source.getUser(item.userId) : undefined;
     if (!user || user.email.trim().toLowerCase() !== item.email) return false;
     if (item.kind === "welcome") return true;
-    if (!item.teamId || user.teamId !== item.teamId || item.weekId !== getPuzzleWeekId(getRealCurrentWeekIndex(now))) return false;
-    if (!await eventInPuzzleWeek(this.source, now) || !await this.source.getTeam(item.teamId)) return false;
+    const week = await activeGameWeek(this.source, now);
+    if (!item.teamId || user.teamId !== item.teamId || item.weekId !== week.weekId) return false;
+    if (!week.edition || !await this.source.getTeam(item.teamId)) return false;
     const progress = await this.source.getPuzzleProgress(item.teamId, item.weekId);
     return GAME_TYPES.every(type => progress.some(game => game.gameType === type && game.isSolved));
   }

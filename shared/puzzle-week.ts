@@ -1,35 +1,100 @@
 import { bucharestDateKey, bucharestParts, eventDateInBucharest } from "./event-time.js";
+import { getEditionDateTime, getFullSchedule, type ScheduleEdition } from "./schedule.js";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-// Week zero starts on Wednesday, September 2, 2026, at 00:00 in Romania.
-const EPOCH_CALENDAR_DAY = Date.UTC(2026, 8, 2);
+const DAY = 86400000;
+const epoch = Date.UTC(2026, 8, 2);
 export const EPOCH_START = new Date("2026-09-02T00:00:00+03:00");
+export const gameTypes = ["WORDLE", "TARGET", "TIMELINE", "CONNECTIONS", "GLOBLE"] as const;
+export type GameType = typeof gameTypes[number];
 
-// One-time exception: Season 1 Edition 9 moved to Wed 2 Dec 2026, so week 12 resets 24h later on Thu 3 Dec 2026 00:00.
-const SHIFTED_RESET_WEEK_INDEX = 12;
+function dayNumber(date: Date) {
+  const { year, month, day } = bucharestParts(date);
+  return (Date.UTC(year, month - 1, day) - epoch) / DAY;
+}
+
+function midnight(day: number) {
+  const d = new Date(epoch + day * DAY);
+  // All boundaries fall on Wednesday or Thursday, away from DST changes.
+  return new Date(+eventDateInBucharest(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - 20 * 3600000);
+}
+
+export function weekReference(index: number) {
+  if (!Number.isSafeInteger(index) || index < 0 || index > 10000) throw new RangeError("Invalid puzzle week");
+  return midnight(index * 7 + 3);
+}
+
+export function getPuzzleWeekId(index: number = getRealCurrentWeekIndex()): string {
+  // Permanent storage keys follow the original calendar, even after an event is moved.
+  weekReference(index);
+  return "week-" + bucharestDateKey(midnight(index * 7 + (index === 13 ? 1 : 0)));
+}
+
+export function eligibleEdition(ed: ScheduleEdition) {
+  return ed.isPublished !== false && !ed.cancelled && !ed.isCancelled;
+}
+
+export function defaultWeek(date: Date) {
+  const day = dayNumber(date);
+  const position = day % 7;
+  if (position === 6) return Math.floor(day / 7);
+  if (position === 0 && day >= 7) return day / 7 - 1;
+  return null;
+}
+
+export function puzzleSchedule(editions: ScheduleEdition[]) {
+  const byIndex = new Map<number, ScheduleEdition[]>();
+  const shifted = new Set<number>();
+  const links = new Map<string, number>();
+  for (const ed of editions) {
+    if (!eligibleEdition(ed)) continue;
+    const date = getEditionDateTime(ed);
+    const index = ed.gameWeekIndex === undefined ? defaultWeek(date) : ed.gameWeekIndex;
+    if (index == null || index < 0 || index > 10000) continue;
+    const group = byIndex.get(index) ?? [];
+    group.push(ed);
+    byIndex.set(index, group);
+    links.set(ed.id, index);
+    if (dayNumber(date) === (index + 1) * 7) shifted.add(index + 1);
+  }
+  const boundary = (index: number) => midnight(index * 7 + Number(shifted.has(index)));
+  function week(index: number) {
+    const weekId = getPuzzleWeekId(index);
+    const startDate = boundary(index);
+    const nextResetAt = boundary(index + 1);
+    const candidates = byIndex.get(index) ?? [];
+    const ed = candidates[0];
+    const edition = candidates.length === 1 && getEditionDateTime(ed) >= startDate && getEditionDateTime(ed) < nextResetAt ? ed : null;
+    return { weekIndex: index, weekId, startDate, endDate: new Date(+nextResetAt - 1), nextResetAt,
+      edition, conflict: !!candidates.length && !edition, candidates };
+  }
+  function current(now = new Date()) {
+    const index = Math.max(0, Math.floor(dayNumber(now) / 7));
+    return week(index > 0 && now < boundary(index) ? index - 1 : index);
+  }
+  return { week, current, links };
+}
+
+function defaults(date: Date) {
+  return puzzleSchedule(getFullSchedule(bucharestParts(date).year, date));
+}
 
 export function getRealCurrentWeekIndex(now = new Date()): number {
-  const { year, month, day } = bucharestParts(now);
-  if (year === 2026 && month === 12 && day === 2) {
-    return SHIFTED_RESET_WEEK_INDEX;
-  }
-  // Count Romanian calendar days, not elapsed 168-hour periods (DST weeks vary in length).
-  return Math.max(0, Math.floor((Date.UTC(year, month - 1, day) - EPOCH_CALENDAR_DAY) / (7 * DAY_MS)));
+  return defaults(now).current(now).weekIndex;
 }
 
-export function getWeekDateRange(weekIndex: number) {
-  if (!Number.isSafeInteger(weekIndex) || weekIndex < 0 || weekIndex > 10000) throw new RangeError("Invalid puzzle week");
-  const midnight = (index: number) => {
-    const day = new Date(EPOCH_CALENDAR_DAY + index * 7 * DAY_MS);
-    // Both boundaries are Wednesdays, so there is no clock change between midnight and 20:00.
-    const base = new Date(eventDateInBucharest(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate()).getTime() - 20 * 3600000);
-    return index === SHIFTED_RESET_WEEK_INDEX + 1 ? new Date(base.getTime() + DAY_MS) : base;
-  };
-  const startDate = midnight(weekIndex);
-  const nextResetAt = midnight(weekIndex + 1);
-  return { startDate, endDate: new Date(nextResetAt.getTime() - 1), nextResetAt };
+export function getWeekDateRange(index: number) {
+  const { startDate, endDate, nextResetAt } = defaults(weekReference(index)).week(index);
+  return { startDate, endDate, nextResetAt };
 }
 
-export function getPuzzleWeekId(weekIndex = getRealCurrentWeekIndex()): string {
-  return `week-${bucharestDateKey(getWeekDateRange(weekIndex).startDate)}`;
+export type PuzzleWeek = ReturnType<ReturnType<typeof puzzleSchedule>["week"]>;
+export interface WeekView {
+  weekIndex: number; weekId: string; startDate: string; endDate: string; nextResetAt: string;
+  edition: Pick<ScheduleEdition,"id"|"seasonNumber"|"editionNumber"> | null;
+  conflict: boolean;
+}
+export function weekView(week: PuzzleWeek): WeekView {
+  const { weekId, weekIndex, startDate, endDate, nextResetAt, edition, conflict } = week;
+  return { weekId, weekIndex, startDate: startDate.toISOString(), endDate: endDate.toISOString(), nextResetAt: nextResetAt.toISOString(),
+    edition: edition && { id: edition.id, seasonNumber: edition.seasonNumber, editionNumber: edition.editionNumber }, conflict };
 }

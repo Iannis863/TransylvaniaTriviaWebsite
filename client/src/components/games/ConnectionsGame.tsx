@@ -8,6 +8,7 @@ import type { WeeklyGameData } from "../../lib/weeklyGames";
 
 interface ConnectionsGameProps {
   weeklyData: WeeklyGameData;
+  onStart: () => void;
   onSolve: (data: any) => void;
   isAlreadySolved?: boolean;
 }
@@ -48,7 +49,7 @@ const getSmartShuffled = (words: string[], categories: Category[]) => {
   return shuffled;
 };
 
-export default function ConnectionsGame({ weeklyData, onSolve, isAlreadySolved = false }: ConnectionsGameProps) {
+export default function ConnectionsGame({ weeklyData, onStart, onSolve, isAlreadySolved = false }: ConnectionsGameProps) {
   const CATEGORIES: Category[] = useMemo(() => weeklyData.connectionsGroups.map((group, idx) => ({
     id: `cat-${idx}`,
     name: group.category,
@@ -74,6 +75,7 @@ export default function ConnectionsGame({ weeklyData, onSolve, isAlreadySolved =
 
   const toggleWord = (word: string) => {
     if (isWon) return;
+    onStart();
     if (selectedWords.includes(word)) {
       setSelectedWords(selectedWords.filter((w) => w !== word));
     } else if (selectedWords.length < 4) {
@@ -107,7 +109,7 @@ export default function ConnectionsGame({ weeklyData, onSolve, isAlreadySolved =
       if (nextSolved.length === CATEGORIES.length) {
         setIsWon(true);
         toast({ title: t("🎉 Toate conexiunile au fost găsite!"), description: t("Ai completat jocul Connections pentru echipă!") });
-        onSolve({ completed: true });
+        onSolve({ groups: nextSolved.map(group => group.items) });
       }
     } else {
       setSelectedWords([]);
@@ -128,7 +130,7 @@ export default function ConnectionsGame({ weeklyData, onSolve, isAlreadySolved =
         {solvedCategories.map((cat) => (
           <div
             key={cat.id}
-            className={`p-3 rounded-xl border text-center font-bold text-xs sm:text-sm shadow ${cat.color}`}
+            className={`p-3 [overflow-wrap:anywhere] rounded-xl border text-center font-bold text-xs sm:text-sm shadow ${cat.color}`}
           >
             <div className="uppercase tracking-wider font-heading text-base">{cat.name}</div>
             <div className="text-xs font-normal opacity-90 mt-0.5">{cat.items.join(" • ")}</div>
@@ -147,7 +149,7 @@ export default function ConnectionsGame({ weeklyData, onSolve, isAlreadySolved =
                 type="button"
                 onClick={() => toggleWord(word)}
                 aria-pressed={isSelected}
-                className={`min-w-0 break-words hyphens-auto h-16 rounded-xl border font-heading text-xs sm:text-xs md:text-sm font-bold transition-all flex items-center justify-center p-1 text-center leading-tight shadow ${
+                className={`min-w-0 break-words hyphens-auto min-h-16 rounded-xl border font-heading text-xs sm:text-xs md:text-sm font-bold transition-all flex items-center justify-center p-1 text-center leading-tight shadow ${
                   isSelected
                     ? "bg-amber-400 text-purple-950 border-amber-300 scale-102 shadow-md"
                     : "bg-purple-950/60 border-purple-700/50 text-purple-200 hover:bg-purple-900/40 hover:border-amber-400/50"

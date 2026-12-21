@@ -96,6 +96,7 @@ test("completion needs all five current games and an event; retries and weekly r
   await service.deliver(undefined, new Date(now.getTime() + 61000));
   assert.equal(sent.length, 3);
   assert.equal(sent.filter(item => item.to === captain.email).length, 1);
+  await source.updateUser(captain.id, { email: "changed@example.test" });
   await source.resetPuzzleProgress(team.id, weekId);
   await solve();
   await service.queueGamesCompleted(team.id, weekId, now);

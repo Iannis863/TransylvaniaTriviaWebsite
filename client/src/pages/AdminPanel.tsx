@@ -8,8 +8,8 @@ import { bucharestDateTimeInput } from "@shared/custom-events";
 import { bucharestParts } from "@shared/event-time";
 import AdminLeaderboard from "@/components/AdminLeaderboard";
 import AdminCustomEvents from "@/components/AdminCustomEvents";
-import { locale } from "@/lib/i18n";
-import { t } from "@/lib/i18n";
+import { locale, setLanguage, t } from "@/lib/i18n";
+import LanguageToggle from "@/components/LanguageToggle";
 import AdminEmails from "@/components/AdminEmails";
 import { useState, useEffect, useCallback, useRef } from "react";
 import {
@@ -42,6 +42,11 @@ interface Registration {
 }
 
 interface Edition {
+  upcoming: boolean;
+  linkedWeek: number | null;
+  weekConflict: boolean;
+  gameWeekIndex?: number | null;
+  suggestedWeek: number;
   id: string;
   seasonNumber: number;
   editionNumber: number;
@@ -93,15 +98,12 @@ export default function AdminPanel() {
   const [authError, setAuthError] = useState("");
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [isAuthed, setIsAuthed] = useState(false);
-  const [activeTab, setActiveTab] = useState<"editions" | "teams" | "acquisition" | "website" | "simulator" | "emails">("editions");
+  const [activeTab, setActiveTab] = useState<"editions" | "teams" | "acquisition" | "website" | "games" | "emails">("editions");
 
-  // Simulator state
-  const [previewWeek, setPreviewWeek] = useState(
-    sessionStorage.getItem("admin_preview_week") || ""
-  );
-
+  const [previewWeek, setPreviewWeek] = useState<number>();
+  const [jumpTo, setJumpTo] = useState<string>();
   // Editions state
-  const [seasons, setSeasons] = useState<{number: number; name: string; startYear: number; capacityRules?: CapacityRules}[]>([]);
+  const [seasons, setSeasons] = useState<{number: number; name: string; startYear: number; years: string; capacityRules?: CapacityRules}[]>([]);
   const [selected, setSelected] = useState(1);
   const season = seasons.find(item => item.number === selected);
   const [view, setView] = useState<"regular" | "special" | "scores">("regular");
@@ -193,6 +195,12 @@ export default function AdminPanel() {
     } catch (e: any) { if (request === latestLoad.current) showToast(e.message, false); }
     finally { if (request === latestLoad.current) setLoading(false); }
   }, [api, showToast]);
+
+  useEffect(() => {
+    if (!jumpTo || loading || activeTab !== "editions") return;
+    const target = document.getElementById("edition-" + jumpTo);
+    if (target) { target.scrollIntoView({ block: "start" }); setJumpTo(undefined); }
+  }, [jumpTo, loading, activeTab, editions]);
 
   const loadTeams = useCallback(async () => {
     const request = ++latestLoad.current;
@@ -398,6 +406,7 @@ export default function AdminPanel() {
     <div className="min-h-screen bg-[#07020d] text-white">
       {toast && <Toast msg={toast.msg} ok={toast.ok} />}
 
+      <LanguageToggle />
       {/* Header */}
       <header className="border-b border-purple-800/40 bg-[#0c0317]/80 backdrop-blur-xl px-6 py-4 flex items-center justify-between">
         <div className="flex items-center gap-3">
@@ -406,7 +415,7 @@ export default function AdminPanel() {
           <span className="text-purple-400/60 text-xs">· Transilvania Trivia</span>
         </div>
         <button
-          onClick={() => { ++latestLoad.current; setIsAuthed(false); setPassword(""); setEditions([]); setTeams([]); setUsers([]); setEditingReg(null); setEditingTeam(null); }}
+          onClick={() => { ++latestLoad.current; setLanguage("ro"); setIsAuthed(false); setPassword(""); setEditions([]); setTeams([]); setUsers([]); setEditingReg(null); setEditingTeam(null); }}
           className="flex items-center gap-1.5 text-purple-400 hover:text-red-400 text-xs transition-colors"
         >
           <LogOut className="w-3.5 h-3.5" />  {t("Ieșire")} </button>
@@ -414,7 +423,7 @@ export default function AdminPanel() {
 
       {/* Tabs */}
       <div className="border-b border-purple-800/30 px-6 flex gap-1 pt-4 overflow-x-auto whitespace-nowrap">
-        {(["editions", "teams", "acquisition", "website", "emails", "simulator"] as const).map(tab => (
+        {(["editions", "teams", "acquisition", "website", "emails", "games"] as const).map(tab => (
           <button
             key={tab}
             onClick={() => setActiveTab(tab)}
@@ -435,7 +444,7 @@ export default function AdminPanel() {
             ) : tab === "emails" ? (
               <span>{t("Emailuri")}</span>
             ) : (
-              <span className="flex items-center gap-1.5"><Gamepad2 className="w-3.5 h-3.5" />{t("Simulator Jocuri")}</span>
+              <span className="flex items-center gap-1.5"><Gamepad2 className="w-3.5 h-3.5" />{t("Jocuri")}</span>
             )}
           </button>
         ))}
@@ -462,7 +471,7 @@ export default function AdminPanel() {
               <div className="flex flex-wrap items-end gap-3">
                 <div className="flex-1 min-w-48"><label htmlFor="admin-season">{t("Sezon")}</label>
                   <select id="admin-season" className={field} value={selected} onChange={e => setSelected(Number(e.target.value))}>
-                    {seasons.map(item => <option key={item.number} value={item.number}>S{item.number} · {item.number <= 2 ? t("Sezonul") + " " + item.number : item.name} · {item.startYear}</option>)}
+                    {seasons.map(item => <option key={item.number} value={item.number}>S{item.number} · {item.number <= 2 ? t("Sezonul") + " " + item.number : item.name} · {item.years}</option>)}
                   </select>
                 </div>
                 <button className="rounded-lg border border-purple-600 px-4 py-2" onClick={() => setView(view === "scores" ? "regular" : "scores")}>{view === "scores" ? t("Ediții") : t("Clasament")}</button>
@@ -502,10 +511,11 @@ export default function AdminPanel() {
               const isExpanded = expandedEdition === ed.id;
               const isFull = ed.registeredCount >= ed.maxTeams;
               return (
-                <div key={ed.id} className="rounded-xl border border-purple-800/40 bg-purple-950/20 overflow-hidden">
+                <div key={ed.id} id={"edition-" + ed.id} className={"scroll-mt-24 rounded-xl border overflow-hidden " +
+                  (ed.upcoming ? "border-amber-400 bg-amber-400/5" : "border-purple-800/40 bg-purple-950/20")}>
                   {/* Edition header */}
                   <button
-                    className="w-full flex items-center gap-3 px-4 py-3 hover:bg-purple-900/20 transition-colors text-left"
+                    className="w-full flex flex-wrap items-center gap-3 px-4 py-3 hover:bg-purple-900/20 transition-colors text-left"
                     aria-expanded={isExpanded}
                     onClick={() => setExpandedEdition(isExpanded ? null : ed.id)}
                   >
@@ -514,6 +524,7 @@ export default function AdminPanel() {
                         <span className="text-[10px] font-bold text-amber-400/80 tracking-widest uppercase">
                           S{ed.seasonNumber} · E{ed.editionNumber}
                         </span>
+                        {ed.upcoming && <span className="rounded-full bg-amber-400 px-2 py-0.5 text-xs font-bold text-purple-950">{t("Urmează")}</span>}
                         <span className="text-sm font-medium text-white truncate">{t("Runda 4:")} {ed.secretClue || t("Indiciu nesetat")}</span>
                       </div>
                       <p className="text-xs text-purple-300/60 mt-0.5">{new Date(ed.eventDate).toLocaleDateString(locale(), { timeZone: "Europe/Bucharest", weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" })}</p>
@@ -527,6 +538,12 @@ export default function AdminPanel() {
                     </div>
                   </button>
 
+                  <div className="px-4 pb-3 text-xs text-purple-200">
+                    {ed.linkedWeek != null ? <button className="underline hover:text-amber-300" onClick={() => {
+                      setPreviewWeek(ed.linkedWeek!); setActiveTab("games"); window.scrollTo(0,0);
+                    }}>{t("Săptămâna jocurilor")} · {ed.linkedWeek} ↗</button> :
+                      ed.weekConflict ? <span className="text-amber-300">{t("Verifică legăturile edițiilor")}</span> : t("Fără legătură")}
+                  </div>
                   {/* Expanded content */}
                   {isExpanded && (
                     <div className="border-t border-purple-800/30 px-4 py-4 space-y-4">
@@ -536,6 +553,25 @@ export default function AdminPanel() {
                           <label>{t("Data și ora în România")}<input className={field} type="datetime-local" name="date" required defaultValue={bucharestDateTimeInput(ed.eventDate)} /></label>
                           <button disabled={savingCalendar} className={saveButton}>{t("Salvează data")}</button>
                         </form>
+                        <label className="block text-sm text-purple-200">{t("Săptămâna jocurilor")}
+                          <select disabled={savingCalendar} className={field} value={ed.gameWeekIndex === undefined ? "auto" : ed.gameWeekIndex ?? "none"}
+                            onChange={async event => {
+                              const value = event.target.value;
+                              setSavingCalendar(true);
+                              try {
+                                await api("PATCH", "/api/admin/editions/" + ed.id + "/game-week",
+                                  { index: value === "auto" ? value : value === "none" ? null : Number(value) });
+                                await loadEditions();
+                                showToast(t("Calendar salvat"));
+                              } catch (error: any) { showToast(t(error.message), false); }
+                              finally { setSavingCalendar(false); }
+                            }}>
+                            <option value="auto">{t("Automat")}</option>
+                            <option value="none">{t("Fără legătură")}</option>
+                            {Array.from(new Set([ed.suggestedWeek-1, ed.suggestedWeek, ed.suggestedWeek+1, ed.gameWeekIndex ?? -1]))
+                              .filter(i => i >= 0).map(i => <option key={i} value={i}>{t("Săptămâna")} {i}</option>)}
+                          </select>
+                        </label>
                         <label htmlFor={`clue-${ed.id}`} className="text-sm text-amber-300 font-semibold">{t("Indiciu în română")}</label>
                         <textarea id={`clue-${ed.id}`} rows={3} maxLength={2000} value={editingClue[ed.id] ?? ed.secretClue ?? ""}
                           onChange={event => setEditingClue(values => ({ ...values, [ed.id]: event.target.value }))}
@@ -650,53 +686,15 @@ export default function AdminPanel() {
           </>
         )}
 
-        {/* ── SIMULATOR TAB ── */}
-        {activeTab === "simulator" && (
-          <div className="rounded-xl border border-purple-800/40 bg-purple-950/20 px-6 py-6 space-y-6">
-            <div>
-              <AdminGames api={api} onWeekChange={setPreviewWeek} />
-              <h2 className="text-xl font-bold text-white mb-1">{t("Simulator Jocuri Săptămânale")}</h2>
-              <p className="text-sm text-purple-300/70 mb-4">{t("Testează cum vor arăta puzzle-urile și dacă este activ indiciul în oricare săptămână din viitor.")}</p>
-
-              <div className="flex flex-wrap items-center gap-3 bg-[#0c0317] p-4 rounded-lg border border-purple-800/40 w-fit">
-                <div>
-                  <label htmlFor="admin-preview-week" className="text-xs text-purple-300/70 block mb-1">{t("Săptămâna curentă în aplicație")}</label>
-                  <input
-                    id="admin-preview-week"
-                    type="number"
-                    min="0"
-                    placeholder={t("Auto (dinamic)")}
-                    value={previewWeek}
-                    onChange={(e) => setPreviewWeek(e.target.value)}
-                    className="w-32 bg-purple-950/60 border border-purple-700/50 rounded-lg px-3 py-2 text-white text-sm outline-none focus:border-amber-400/60 text-center font-mono"
-                  />
-                </div>
-                <div className="pt-5 flex flex-wrap gap-2">
-                  <button
-                    onClick={() => {
-                      if (previewWeek === "") {
-                        sessionStorage.removeItem("admin_preview_week");
-                        window.location.href = "/#games";
-                      } else {
-                        sessionStorage.setItem("admin_preview_week", previewWeek);
-                        window.location.href = "/#games";
-                      }
-                    }}
-                    className="bg-amber-400 hover:bg-amber-300 text-purple-950 font-bold px-4 py-2 rounded-lg text-sm transition-colors"
-                  >
-                     {t("Setează și Mergi la Jocuri")} </button>
-                  <button
-                    onClick={() => {
-                      sessionStorage.removeItem("admin_preview_week");
-                      setPreviewWeek("");
-                      setToast({ msg: t("Timpul a fost resetat la prezent."), ok: true });
-                    }}
-                    className="border border-red-500/50 text-red-400 hover:bg-red-500/10 px-4 py-2 rounded-lg text-sm transition-colors"
-                  >
-                     {t("Resetează la Prezent")} </button>
-                </div>
-              </div>
-            </div>
+        {activeTab === "games" && (
+          <div className="rounded-xl border border-purple-800/40 bg-purple-950/20 p-3 sm:p-6">
+            <AdminGames api={api} selection={previewWeek} onWeekChange={setPreviewWeek} openEdition={ed => {
+              setSelected(ed.seasonNumber);
+              setExpandedEdition(ed.id);
+              setJumpTo(ed.id);
+              setView("regular");
+              setActiveTab("editions");
+            }} />
           </div>
         )}
 

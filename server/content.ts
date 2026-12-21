@@ -2,8 +2,7 @@ import { z } from "zod";
 import type { Express, RequestHandler } from "express";
 import { getWeeklyGameData, type WeeklyGameData } from "../client/src/lib/weeklyGames.js";
 import countries from "../shared/countries.js";
-import { getWeekDateRange } from "../shared/puzzle-week.js";
-import { getEditionDateTime } from "../shared/schedule.js";
+import { puzzleSchedule, weekReference, weekView } from "../shared/puzzle-week.js";
 import { applyTargetMove, initialTargetTokens, TARGET_OPERATORS, type TargetPuzzle } from "../shared/target-game.js";
 import { storage } from "./storage.js";
 import { calendar } from "./calendar.js";
@@ -33,23 +32,24 @@ function solve(input: z.infer<typeof games>["targetPuzzle"]): TargetPuzzle {
   throw new RangeError("Ținta nu poate fi obținută cu aceste numere.");
 }
 
-export async function gameContent(index: number, lang: "ro" | "en") {
-  const { startDate, endDate } = getWeekDateRange(index);
-  const [custom, schedule] = await Promise.all([storage.readContent<Partial<WeeklyGameData>>(`games:${index}:${lang}`), calendar(storage, startDate)]);
-  const editions = schedule.editions.filter(item => {
-    const date = getEditionDateTime(item);
-    return date >= startDate && date <= endDate;
-  }).sort((a,b) => +getEditionDateTime(a) - +getEditionDateTime(b));
-  const ed = editions.find(item => +getEditionDateTime(item) + 14400000 > Date.now()) ?? editions.at(-1);
-  return { ...getWeeklyGameData(index, lang), ...custom, secretClue: null, hasEvent: !!ed,
-    edition: ed ? { id: ed.id, seasonNumber: ed.seasonNumber, editionNumber: ed.editionNumber } : null };
+export async function gameContent(index: number, lang: "ro" | "en" = "ro") {
+  const [custom, schedule] = await Promise.all([storage.readContent<Partial<WeeklyGameData>>(`games:${index}:${lang}`), calendar(storage, weekReference(index))]);
+  const selected = puzzleSchedule(schedule.editions).week(index);
+  return { ...getWeeklyGameData(index, lang, selected.edition), ...custom, ...weekView(selected), language: lang, secretClue: null, hasEvent: !!selected.edition };
 }
 
 export function registerContent(app: Express, checkAuth: RequestHandler) {
   app.get("/api/puzzles/content/:week", async (req, res) => {
     const parsed = week.safeParse(req.params.week);
     if (!parsed.success) return void res.sendStatus(400);
-    res.set("Cache-Control", "no-store").json(await gameContent(parsed.data, req.query.language === "en" ? "en" : "ro"));
+    // Public play and solve validation share the same Romanian content.
+    res.set("Cache-Control", "no-store").json(await gameContent(parsed.data));
+  });
+  app.get("/api/admin/games/:week", checkAuth, async (req, res) => {
+    const index = week.safeParse(req.params.week);
+    const lang = language.safeParse(req.query.language);
+    if (!index.success || !lang.success) return void res.sendStatus(400);
+    res.json(await gameContent(index.data, lang.data));
   });
   app.put("/api/admin/games/:week", checkAuth, async (req, res) => {
     try {

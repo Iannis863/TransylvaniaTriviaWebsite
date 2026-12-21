@@ -9,6 +9,7 @@ import type { WeeklyGameData } from "../../lib/weeklyGames";
 
 interface TimelineGameProps {
   weeklyData: WeeklyGameData;
+  onStart: () => void;
   onSolve: (data: any) => void;
   isAlreadySolved?: boolean;
 }
@@ -21,7 +22,7 @@ interface TimelineEvent {
 }
 
 
-export default function TimelineGame({ weeklyData, onSolve, isAlreadySolved = false }: TimelineGameProps) {
+export default function TimelineGame({ weeklyData, onStart, onSolve, isAlreadySolved = false }: TimelineGameProps) {
   const ALL_EVENTS: TimelineEvent[] = useMemo(() => weeklyData.timelineEvents.map(e => ({
     id: e.id,
     title: e.content,
@@ -52,6 +53,7 @@ export default function TimelineGame({ weeklyData, onSolve, isAlreadySolved = fa
   const handlePlaceEvent = (insertIndex: number) => {
     if (isWon || isLost || !activeEvent) return;
 
+    onStart();
     // Determine correct insertion index mathematically
     const sortedWithNew = [...placedEvents, activeEvent].sort((a, b) => a.year - b.year);
     const previous = placedEvents[insertIndex - 1];
@@ -85,7 +87,7 @@ export default function TimelineGame({ weeklyData, onSolve, isAlreadySolved = fa
     if (nextUpcoming.length === 0 && remainingLives > 0) {
       setIsWon(true);
       toast({ title: t("🎉 Cronologie Completă!"), description: t("Ai reconstruit linia temporală istorică!") });
-      onSolve({ completed: true, livesLeft: remainingLives });
+      onSolve({ order: sortedWithNew.map(event => event.id), livesLeft: remainingLives });
     }
   };
 
@@ -115,7 +117,7 @@ export default function TimelineGame({ weeklyData, onSolve, isAlreadySolved = fa
 
       {/* Active Event Card (The one to place) */}
       {!isWon && !isLost && activeEvent && (
-        <div className="w-full mb-8 relative">
+        <div className="w-full mb-8 relative [overflow-wrap:anywhere]">
           <div className="text-xs font-bold text-amber-400 uppercase tracking-widest text-center mb-2">{t("Eveniment Curent")}</div>
           <motion.div
             initial={{ scale: 0.9, opacity: 0, y: -20 }}
@@ -130,7 +132,7 @@ export default function TimelineGame({ weeklyData, onSolve, isAlreadySolved = fa
       )}
 
       {/* Timeline Board */}
-      <div className="w-full space-y-1 pb-4 relative">
+      <div className="w-full space-y-1 pb-4 relative [overflow-wrap:anywhere]">
         <AnimatePresence>
           {placedEvents.map((item, idx) => (
             <div key={item.id}>
@@ -158,7 +160,7 @@ export default function TimelineGame({ weeklyData, onSolve, isAlreadySolved = fa
                 animate={{ opacity: 1, x: 0 }}
                 className="p-3 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-purple-950/70 border-purple-500/50 shadow"
               >
-                <div className="text-left">
+                <div className="text-left min-w-0">
                   <div className="text-sm font-bold text-white leading-snug">{item.title}</div>
                 </div>
                 <div className="flex-shrink-0 bg-purple-900/80 px-3 py-1 rounded border border-purple-700 text-amber-300 font-mono font-bold text-lg text-center">

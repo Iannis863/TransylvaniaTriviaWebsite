@@ -17,6 +17,7 @@ export interface RegisteredTeamsGridProps {
   teams: RegisteredTeamItem[];
   waitingTeams?: WaitingTeam[];
   maxTeams: number;
+  canReleaseMore?: boolean;
   editionLabel: string;
   onRefresh?: () => void;
   isLoading?: boolean;
@@ -29,6 +30,7 @@ export default function RegisteredTeamsGrid({
   teams,
   waitingTeams = [],
   maxTeams,
+  canReleaseMore,
   waitlistOnly,
   editionLabel,
   isLoading = false,
@@ -61,9 +63,10 @@ export default function RegisteredTeamsGrid({
               {/* Progress & Slots Counter */}
               <div className="w-full md:w-64 shrink-0 text-center md:text-right">
                 <div className="flex items-center justify-between text-xs font-bold mb-1.5">
-                  <span className="text-purple-300">{customEvent ? t("Capacitate eveniment:") : t("Capacitate Restaurant:")}</span>
-                  <span className="text-amber-400 font-mono">{teams.length} / {maxTeams}  {t("Echipe")}</span>
+                  <span className="text-purple-300">{customEvent ? t("Capacitate eveniment:") : t("Mese rezervate")}</span>
+                  <span className="text-amber-400 font-mono">{teams.length} / {maxTeams} {customEvent && t("Echipe")}</span>
                 </div>
+                {canReleaseMore && !customEvent && <p className="mb-2 text-xs text-purple-300">{t("În funcție de cerere, putem suplimenta locurile.")}</p>}
                 <Progress value={percentageOccupied} className="h-2.5 bg-purple-950 border border-purple-800" />
                 <div className="text-[11px] text-purple-400/80 mt-1">
                   {waitlistOnly && teams.length < maxTeams

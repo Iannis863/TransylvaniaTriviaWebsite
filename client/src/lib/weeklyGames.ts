@@ -6,6 +6,7 @@ import englishGames from "./locales/games-en.js";
 const ENGLISH_WORDS = "GHOST BRAVE CRIME LUCKY JOKER STAGE CLUES ACTOR FEARS BRASS FIGHT TIGER WATCH FIELD FILES BRAIN SUNNY BOOKS SPIES TRAIN PARTY FILMS SCENE TRACK BOATS PLANE SCORE FINAL LEADS MAGIC POKER CLEAN BOARD SEVEN SPORT GAMES QUEST CROWN NIGHT SMART".split(" ");
 
 export interface WeeklyGameData {
+  language: "ro" | "en";
   weekIndex: number;
   wordleWord: string;
   globleTarget: string;
@@ -2871,14 +2872,14 @@ const CONNECTIONS_SETS = [
   ]
 ];
 
-export function getWeeklyGameData(weekIndex: number, language: "ro" | "en" = "ro"): WeeklyGameData {
+export function getWeeklyGameData(weekIndex: number, language: "ro" | "en" = "ro", edition = getEditionForWeek(weekIndex)): WeeklyGameData {
   if (!Number.isSafeInteger(weekIndex) || weekIndex < 0 || weekIndex > 10000) throw new RangeError("Invalid puzzle week");
-  const edition = getEditionForWeek(weekIndex);
+
   
   return {
-    weekIndex,
+    weekIndex, language,
     hasEvent: edition !== null,
-    secretClue: edition ? edition.secretClue : null,
+    secretClue: null,
     wordleWord: language === "en" ? ENGLISH_WORDS[weekIndex % ENGLISH_WORDS.length] : WORDLE_WORDS[weekIndex % WORDLE_WORDS.length],
     globleTarget: GLOBLE_TARGETS[weekIndex % GLOBLE_TARGETS.length],
     timelineEvents: language === "en" ? englishGames[weekIndex % englishGames.length].timelineEvents : TIMELINE_SETS[weekIndex % TIMELINE_SETS.length],

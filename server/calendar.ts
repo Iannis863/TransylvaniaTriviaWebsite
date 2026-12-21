@@ -1,3 +1,5 @@
+import { defaultClues } from "./clue-translations.js";
+import { eligibleEdition, puzzleSchedule, weekReference, weekView } from "../shared/puzzle-week.js";
 import { capacityPolicy, defaultRules, legacySetting, expandedCapacity, validThresholds, type CapacityRules } from "../shared/booking.js";
 import { z } from "zod";
 import type { Express, RequestHandler } from "express";
@@ -12,7 +14,9 @@ export interface Calendar { seasons: Season[]; editions: ScheduleEdition[] }
 export async function calendar(source: IStorage, now = new Date()): Promise<Calendar> {
   const saved = await source.readContent<Calendar>("calendar");
   if (saved) return saved;
-  const editions = getFullSchedule(bucharestParts(now).year, now);
+  const editions = getFullSchedule(bucharestParts(now).year, now).map(ed => ({
+    ...ed, secretClue: defaultClues["s" + ed.seasonNumber + "-e" + ed.editionNumber] ?? "",
+  }));
   const seasons = editions.filter(ed => ed.editionNumber === 1).map(ed => ({
     number: ed.seasonNumber, name: ed.seasonName, startYear: ed.year! - ed.yearOffset,
   }));
@@ -25,7 +29,9 @@ export async function activeSchedule(source: IStorage) {
 }
 
 export function scheduleState(saved?: Calendar) {
-  const state = getCurrentOrNextEdition(new Date(), saved?.editions);
+  const eligible = saved?.editions.filter(eligibleEdition);
+  if (eligible && !eligible.some(ed => +getEditionDateTime(ed) + 4 * 3600000 > Date.now())) return null;
+  const state = getCurrentOrNextEdition(new Date(), eligible);
   const season = saved?.seasons.find(item => item.number === state.seasonNumber);
   return { ...state, seasonRules: season?.capacityRules };
 }
@@ -87,7 +93,36 @@ export function registerCalendar(app: Express, checkAuth: RequestHandler) {
     }
   });
   app.get("/api/admin/seasons", checkAuth, async (_req, res) => {
-    res.json((await calendar(storage)).seasons);
+    const data = await calendar(storage);
+    res.json(data.seasons.map(s => ({ ...s, years: seasonYears(data, s.number) })));
+  });
+  app.get("/api/admin/game-weeks", checkAuth, async (req, res) => {
+    try {
+      const now = new Date();
+      const data = await calendar(storage, now);
+      const schedule = puzzleSchedule(data.editions);
+      const current = schedule.current(now).weekIndex;
+      const parsed = z.coerce.number().int().min(0).max(10000).safeParse(req.query.index ?? current);
+      if (!parsed.success) return void res.sendStatus(400);
+      const index = parsed.data;
+      const selected = puzzleSchedule((await calendar(storage, weekReference(index))).editions).week(index);
+      res.set("Cache-Control", "no-store").json({ current, selected: weekView(selected), conflicts: selected.conflict ? selected.candidates.map(e => e.id) : [],
+        last: Math.max(current + 52, ...Array.from(schedule.links.values())) });
+    } catch { res.status(503).json({message: "Calendar indisponibil."}); }
+  });
+  app.patch("/api/admin/editions/:id/game-week", checkAuth, async (req, res) => {
+    try {
+      const { index } = z.object({ index: z.union([z.literal("auto"), z.null(), z.number().int().min(0).max(10000)]) }).parse(req.body);
+      await storage.withTeamMutation(async source => {
+        const data = await calendar(source);
+        const ed = data.editions.find(e => e.id === req.params.id);
+        if (!ed) throw new RangeError();
+        if (index === "auto") delete ed.gameWeekIndex;
+        else ed.gameWeekIndex = index;
+        await source.writeContent("calendar", data);
+      });
+      res.json({ok:true});
+    } catch { res.status(400).json({message: "Verifică ediția și săptămâna."}); }
   });
   app.post("/api/admin/seasons", checkAuth, async (req, res) => {
     try {
@@ -139,4 +174,20 @@ export function registerCalendar(app: Express, checkAuth: RequestHandler) {
       res.status(500).json({ message: "Calendarul nu a putut fi salvat." });
     }
   });
+}
+
+export function seasonYears(schedule: Calendar, number: number) {
+  const dates = schedule.editions.filter(ed => ed.seasonNumber === number).map(ed => getEditionDateTime(ed));
+  return dateYears(dates, schedule.seasons.find(s => s.number === number)?.startYear);
+}
+
+export function dateYears(dates: Date[], fallback?: number) {
+  const years = dates.filter(date => Number.isFinite(+date)).map(date => bucharestParts(date).year);
+  if (!years.length) return String(fallback ?? "—");
+  const first = Math.min(...years), last = Math.max(...years);
+  return first === last ? String(first) : first + "–" + last;
+}
+
+export async function activeGameWeek(source: IStorage, now = new Date()) {
+  return puzzleSchedule((await calendar(source, now)).editions).current(now);
 }

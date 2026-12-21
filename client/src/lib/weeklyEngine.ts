@@ -1,6 +1,6 @@
-import { getFullSchedule, getEditionDateTime, type ScheduleEdition } from "../../../shared/schedule.js";
+import { getFullSchedule, type ScheduleEdition } from "../../../shared/schedule.js";
 import { bucharestParts } from "../../../shared/event-time.js";
-import { getRealCurrentWeekIndex, getWeekDateRange } from "../../../shared/puzzle-week.js";
+import { getRealCurrentWeekIndex, puzzleSchedule, weekReference } from "../../../shared/puzzle-week.js";
 export { EPOCH_START, getRealCurrentWeekIndex, getWeekDateRange, getPuzzleWeekId } from "../../../shared/puzzle-week.js";
 
 export function getPreviewWeekIndex(): number | null {
@@ -17,10 +17,6 @@ export function getCurrentWeekIndex(now = new Date()): number {
 }
 
 export function getEditionForWeek(weekIndex: number): ScheduleEdition | null {
-  const { startDate, endDate } = getWeekDateRange(weekIndex);
-  const allEditions = getFullSchedule(bucharestParts(startDate).year, startDate);
-  return allEditions.find(edition => {
-    const eventDate = getEditionDateTime(edition);
-    return eventDate >= startDate && eventDate <= endDate;
-  }) ?? null;
+  const date = weekReference(weekIndex);
+  return puzzleSchedule(getFullSchedule(bucharestParts(date).year, date)).week(weekIndex).edition;
 }
