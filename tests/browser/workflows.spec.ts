@@ -1,3 +1,4 @@
+import { multilingual } from './languages';
 import { test, expect } from "@playwright/test";
 
 test.beforeEach(async ({ page }) => {
@@ -28,9 +29,11 @@ test("six navigation links, team account access, and bilingual accordion rules",
   await expect(rules).not.toContainText("Validator");
   await rules.locator("summary").nth(3).click();
   await expect(rules.getByText("Prima abatere:")).toBeVisible();
-  await page.getByRole("button", { name: "English" }).click();
-  await expect(rules.getByText("How to play", { exact: true })).toBeVisible();
-  await expect(rules.locator("summary").nth(3)).toHaveText("Phones and fair play");
+  if (multilingual) {
+    await page.getByRole("button", { name: "English" }).click();
+    await expect(rules.getByText("How to play", { exact: true })).toBeVisible();
+    await expect(rules.locator("summary").nth(3)).toHaveText("Phones and fair play");
+  }
 });
 
 test("season editor, game overrides and email templates survive a reload", async ({ page, isMobile }) => {
@@ -96,7 +99,7 @@ test("season editor, game overrides and email templates survive a reload", async
   await expect(page.locator("input[name=word]")).toHaveValue("CLOUD");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
   await page.goto("/");
-  await page.getByRole("button", { name: "Calendar", exact: true }).click();
+  await page.getByRole("button", { name: "CALENDARUL SEZOANELOR", exact: true }).click();
   await page.getByRole("dialog").getByRole("button", { name, exact: true }).click();
   await expect(page.getByRole("dialog").locator("time")).toHaveCount(1);
   await expect(page.getByRole("dialog").getByText("18:45", { exact: true })).toBeVisible();

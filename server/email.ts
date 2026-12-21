@@ -1,3 +1,4 @@
+import { weeklyFeePerPerson } from "../shared/booking.js";
 import { defaultWebsite, displayVenue, type Venue } from "../shared/website.js";
 import { createHash } from "node:crypto";
 import { formatEventDate } from "../shared/event-time.js";
@@ -62,11 +63,11 @@ export function buildEventEmail(kind: EmailKind, details: EventEmailDetails): Em
   const dateLabel = `${formatEventDate(eventDate, language)} (${l("ora României", "Romania time")})`;
   const venue = displayVenue(details.venue ?? defaultWebsite.venue);
   const place = `${venue.name} · ${venue.address}`;
-  const fee = memberCount * 10;
+  const fee = memberCount * weeklyFeePerPerson;
   return {
     to: email,
     subject: details.copy?.subject || (kind === "reminder" ? l("Ne vedem DISEARĂ la Transilvania Trivia!", "Reminder: Transilvania Trivia is TONIGHT!") : `${kind === "waitlist" ? l("Listă de așteptare", "Waiting list") : l("Înscriere confirmată", "Registration confirmed")}: ${teamName.replace(/[\r\n]/g, " ")}`),
-    text: `${l("Bună", "Hello")} ${name}, ${message}\n${dateLabel}\n${place}\n${l("Membri", "Team size")}: ${memberCount}\n${l("Taxă de participare", "Entry fee")}: 10 LEI ${l("de persoană", "per person")} (${fee} LEI ${l("pentru întreaga echipă", "for the whole team")}).`,
+    text: `${l("Bună", "Hello")} ${name}, ${message}\n${dateLabel}\n${place}\n${l("Membri", "Team size")}: ${memberCount}\n${l("Taxă de participare", "Entry fee")}: ${weeklyFeePerPerson} LEI ${l("de persoană", "per person")} (${fee} LEI ${l("pentru întreaga echipă", "for the whole team")}).`,
     html: brandedEmail({
       title, language,
       label: kind === "waitlist" ? l("ÎN AȘTEPTAREA UNUI LOC", "WAITING FOR A PLACE") : kind === "reminder" ? l("DISEARĂ LA ", "TONIGHT AT ") + venue.short.toUpperCase() : l("LOCUL VOSTRU ESTE CONFIRMAT", "YOUR PLACE IS CONFIRMED"),
@@ -76,7 +77,7 @@ export function buildEventEmail(kind: EmailKind, details: EventEmailDetails): Em
           ${eventDetailRow(l("ECHIPA TA", "YOUR TEAM"), `${teamName} · ${memberCount} ${memberCount === 1 ? l("jucător", "player") : l("jucători", "players")}`)}
           ${eventDetailRow(l("CÂND", "WHEN"), dateLabel)}
           ${eventDetailRow(l("UNDE", "WHERE"), place)}
-          ${eventDetailRow(kind === "waitlist" ? l("TAXĂ DACĂ SUNTEȚI ACCEPTAȚI", "ENTRY FEE IF ACCEPTED") : l("TAXĂ DE PARTICIPARE", "ENTRY FEE"), `10 LEI ${l("de persoană", "per person")} · ${fee} LEI ${l("pentru întreaga echipă", "for the whole team")}`, true)}
+          ${eventDetailRow(kind === "waitlist" ? l("TAXĂ DACĂ SUNTEȚI ACCEPTAȚI", "ENTRY FEE IF ACCEPTED") : l("TAXĂ DE PARTICIPARE", "ENTRY FEE"), `${weeklyFeePerPerson} LEI ${l("de persoană", "per person")} · ${fee} LEI ${l("pentru întreaga echipă", "for the whole team")}`, true)}
         </table>
         ${emailButton(l("Vezi detaliile evenimentului", "View event details"), EMAIL_WEBSITE_URL)}`,
       footer: kind === "waitlist" ? l("Acest email confirmă înscrierea pe lista de așteptare. Masa nu este încă rezervată. Vă anunțăm pe email dacă echipa este acceptată.", "This email confirms your waiting-list entry, not a reserved table. We will email you if your team is accepted.") : l(`Voi aduceți curiozitatea, noi aducem întrebările. Ne vedem la ${venue.name}!`, `Bring your curiosity. We'll bring the questions. See you at ${venue.name}!`),

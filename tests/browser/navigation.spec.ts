@@ -1,3 +1,4 @@
+import { multilingual, publicLanguages } from './languages';
 import { test, expect, type Page } from '@playwright/test';
 
 // Simulate a separate API client without adding proxy headers to external font requests.
@@ -33,7 +34,7 @@ async function alignedPill(page: Page, section: string) {
 }
 
 for (const state of ['guest', 'member', 'team'] as const) {
-  test(`header, login/profile controls, and mobile menu fit in both languages for ${state}`, async ({ page, context }) => {
+  test(`header, login/profile controls, and mobile menu fit in enabled languages for ${state}`, async ({ page, context }) => {
     let inviteCode = '';
     if (state !== 'guest') {
       const fixture = await page.request.post('/__test/team', { data: { name: `Navigation ${test.info().project.name} ${state} ${Date.now()}`, userName: 'Alexandru'.repeat(10), withoutTeam: state === 'member' } });
@@ -44,8 +45,8 @@ for (const state of ['guest', 'member', 'team'] as const) {
     await expect(page.locator('#team')).toHaveCount(0);
     await expect(page.locator('#registration')).toBeAttached();
     await page.evaluate(() => document.fonts.ready);
-    for (const language of ['Română', 'English']) {
-      await page.getByRole('button', { name: language, exact: true }).click();
+    for (const language of publicLanguages) {
+      if (multilingual) await page.getByRole('button', { name: language, exact: true }).click();
       const ro = language === 'Română';
       for (const width of widths) {
         await page.setViewportSize({ width, height: 844 });
@@ -73,8 +74,8 @@ for (const state of ['guest', 'member', 'team'] as const) {
       }
     }
     await page.setViewportSize({ width: 390, height: 640 });
-    await page.locator('header').getByRole('button', { name: 'Open menu', exact: true }).click();
-    await page.locator('#mobile-navigation').getByRole('button', { name: 'Leaderboard', exact: true }).click();
+    await page.locator('header').getByRole('button', { name: multilingual ? 'Open menu' : 'Deschide meniul', exact: true }).click();
+    await page.locator('#mobile-navigation').getByRole('button', { name: multilingual ? 'Leaderboard' : 'Clasament', exact: true }).click();
     await expect(page.locator('#mobile-navigation')).toBeHidden();
     await expect.poll(() => page.locator('#leaderboard').evaluate(section => Math.abs(section.getBoundingClientRect().top - 100))).toBeLessThan(2);
     await page.locator('header').getByRole('button', { name: /TRANSILVANIA TRIVIA/ }).click();
@@ -82,16 +83,16 @@ for (const state of ['guest', 'member', 'team'] as const) {
     await page.setViewportSize({ width: 1440, height: 900 });
     if (state === 'team') {
       await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-      await page.locator('header').getByTitle('Copy the invitation code for your teammates').click();
+      await page.locator('header').getByTitle(multilingual ? 'Copy the invitation code for your teammates' : 'Copiază codul de invitație pentru coechipieri').click();
       await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(inviteCode);
       await containedHeader(page);
     }
     if (state === 'guest') {
-      await page.locator('header').getByRole('button', { name: 'SIGN IN', exact: true }).click();
+      await page.locator('header').getByRole('button', { name: multilingual ? 'SIGN IN' : 'AUTENTIFICARE', exact: true }).click();
       await expect(page.getByRole('dialog')).toBeVisible();
     } else {
-      await page.locator('header').getByRole('button', { name: 'My account', exact: true }).click();
-      await page.getByRole('menuitem', { name: 'My account', exact: true }).click();
+      await page.locator('header').getByRole('button', { name: multilingual ? 'My account' : 'Contul Meu', exact: true }).click();
+      await page.getByRole('menuitem', { name: multilingual ? 'My account' : 'Contul Meu', exact: true }).click();
       await expect(page).toHaveURL(/\/cont$/);
       await page.goto('/');
       await page.locator('header').getByRole('button', { name: 'Deconectare', exact: true }).click();
@@ -120,7 +121,7 @@ test('navigation highlight tracks every section, resizes, translates, and keeps 
   await page.setViewportSize({ width: 1536, height: 900 });
   await expect(page.locator('#mobile-navigation')).toBeHidden();
   await alignedPill(page, 'hero');
-  await page.getByRole('button', { name: 'English', exact: true }).click();
+  if (multilingual) await page.getByRole('button', { name: 'English', exact: true }).click();
   await alignedPill(page, 'hero');
   await nav.locator('[data-section="leaderboard"]').click();
   await alignedPill(page, 'leaderboard');

@@ -1,3 +1,4 @@
+import { multilingual, publicLanguages } from './languages';
 import { test, expect, type Locator, type Page } from '@playwright/test';
 
 test.beforeEach(async ({ page }) => {
@@ -27,8 +28,8 @@ async function noPageOverflow(page: Page) {
 test('secret clue and confirmation dialogs remain reachable on narrow and landscape screens', async ({ page }) => {
   await useEventWeek(page);
   await page.goto('/');
-  for (const language of ['Română', 'English']) {
-    await page.getByRole('button', { name: language, exact: true }).click();
+  for (const language of publicLanguages) {
+    if (multilingual) await page.getByRole('button', { name: language, exact: true }).click();
     const ro = language === 'Română';
     for (const viewport of [{ width: 320, height: 568 }, { width: 568, height: 320 }]) {
       await page.setViewportSize(viewport);
@@ -56,8 +57,8 @@ test('secret clue and confirmation dialogs remain reachable on narrow and landsc
 test('footer text and logo stay inside the viewport at phone, tablet and desktop sizes', async ({ page }) => {
   await page.goto('/');
   await page.evaluate(() => document.fonts.ready);
-  for (const language of ['Română', 'English']) {
-    await page.getByRole('button', { name: language, exact: true }).click();
+  for (const language of publicLanguages) {
+    if (multilingual) await page.getByRole('button', { name: language, exact: true }).click();
     for (const width of [320, 390, 768, 1024, 1280, 2560]) {
       await page.setViewportSize({ width, height: 844 });
       const footer = page.locator('footer');
@@ -82,8 +83,8 @@ test('an unlocked long clue wraps and its closing action remains reachable', asy
   } }));
   await page.route('**/api/editions/*/clue*', route => route.fulfill({ json: { clue: secret } }));
   await page.goto('/');
-  for (const language of ['Română', 'English']) {
-    await page.getByRole('button', { name: language, exact: true }).click();
+  for (const language of publicLanguages) {
+    if (multilingual) await page.getByRole('button', { name: language, exact: true }).click();
     const ro = language === 'Română';
     for (const viewport of [{ width: 320, height: 568 }, { width: 568, height: 320 }, { width: 2560, height: 900 }]) {
       await page.setViewportSize(viewport);

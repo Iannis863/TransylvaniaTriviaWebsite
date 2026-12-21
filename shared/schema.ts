@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { pgTable, text, varchar, integer, timestamp, boolean, jsonb, json, uniqueIndex, index } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
+import { teamSize } from "./booking.js";
 import { CUSTOM_EVENT_DEFAULT_PRIZES, type CustomEventPrizes } from "./custom-events.js";
 
 // ==========================================
@@ -178,7 +179,7 @@ export const insertRegistrationSchema = createInsertSchema(registrations).omit({
   captainName: z.string().trim().max(100).min(2, "Numele căpitanului trebuie să aibă cel puțin 2 caractere"),
   email: z.string().trim().toLowerCase().max(254).email("Te rugăm să introduci o adresă de email validă"),
   phoneNumber: z.string().trim().max(30).optional(),
-  memberCount: z.number().int().min(1, "Este necesar cel puțin 1 membru").max(6, "Sunt permiși maximum 6 membri"),
+  memberCount: z.number().int().min(teamSize.min, "Este necesar cel puțin 1 membru").max(teamSize.max, "Sunt permiși maximum 6 membri"),
   language: z.enum(["ro", "en"]).default("ro"),
   editionId: z.string().min(1).max(100),
   teamId: z.string().min(1).max(100).optional(),

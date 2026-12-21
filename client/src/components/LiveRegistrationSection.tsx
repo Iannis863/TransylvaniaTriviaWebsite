@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
+import { teamSize, weeklyFeePerPerson } from "@shared/booking";
 import { useAuth } from "@/lib/auth-context";
 import { useToast } from "@/hooks/use-toast";
 import TeamRegistrationStatus from "./TeamRegistrationStatus";
@@ -17,7 +18,7 @@ const registrationSchema = z.object({
   captainName: z.string().trim().max(100).min(2, "Numele căpitanului trebuie să aibă cel puțin 2 caractere"),
   email: z.string().trim().max(254).email("Te rugăm să introduci o adresă de email validă"),
   phoneNumber: z.string().trim().max(30).optional(),
-  memberCount: z.number().int().min(1, "Este necesar cel puțin 1 membru").max(6, "Sunt permiși maximum 6 membri"),
+  memberCount: z.number().int().min(teamSize.min, "Este necesar cel puțin 1 membru").max(teamSize.max, "Sunt permiși maximum 6 membri"),
 });
 
 type RegistrationFormData = z.infer<typeof registrationSchema>;
@@ -62,7 +63,7 @@ function RegistrationSectionForm({
       captainName: user?.name || "",
       email: user?.email || "",
       phoneNumber: user?.phoneNumber || "",
-      memberCount: teamMembers.length > 0 ? Math.min(6, Math.max(1, teamMembers.length)) : 4,
+      memberCount: teamMembers.length > 0 ? Math.min(teamSize.max, Math.max(teamSize.min, teamMembers.length)) : 4,
     },
   });
 
@@ -74,7 +75,7 @@ function RegistrationSectionForm({
       captainName: user?.name || "",
       email: user?.email || "",
       phoneNumber: user?.phoneNumber || "",
-      memberCount: teamMembers.length > 0 ? Math.min(6, teamMembers.length) : 4,
+      memberCount: teamMembers.length > 0 ? Math.min(teamSize.max, teamMembers.length) : 4,
     };
     for (const field of Object.keys(defaults) as (keyof RegistrationFormData)[]) {
       if (!dirtyFields[field] && !touchedFields[field] && form.getValues(field) !== defaults[field]) {
@@ -96,7 +97,7 @@ function RegistrationSectionForm({
         captainName: user.name,
         email: user.email,
         phoneNumber: user.phoneNumber || "",
-        memberCount: Math.min(6, Math.max(1, teamMembers.length || 4)),
+        memberCount: Math.min(teamSize.max, Math.max(teamSize.min, teamMembers.length || 4)),
       };
 
       const res = await fetch(registrationEndpoint, {
@@ -159,7 +160,7 @@ function RegistrationSectionForm({
   };
 
   return (
-    <section id="registration" className="py-24 px-4 sm:px-6 lg:px-8 relative">
+    <section id="registration" className={`px-4 sm:px-6 lg:px-8 relative ${customEvent ? "py-24" : "py-12 md:py-16"}`}>
       <div className="max-w-4xl mx-auto">
 
         {/* Section Title */}
@@ -170,7 +171,7 @@ function RegistrationSectionForm({
           <h2 className="text-3xl sm:text-5xl font-heading tracking-widest text-gold-gradient pt-2 pb-1">
              {customEvent ? t("ÎNSCRIERE LA EVENIMENT") : t("ÎNREGISTRARE LA EDIȚIA CURENTĂ")} </h2>
           <p className="break-words text-purple-200/80 text-sm sm:text-base max-w-xl mx-auto mt-2 font-light">
-             {customEvent ? t("Rezervă locul echipei tale pentru {0}. Taxă: {1}.", [editionLabel, customEvent.feeLabel]) : <>{t("Asigură masa echipei tale pentru")} {editionLabel}{t(". Taxa este de 10 lei de persoană.")}</>} </p>
+             {customEvent ? t("Rezervă locul echipei tale pentru {0}. Taxă: {1}.", [editionLabel, customEvent.feeLabel]) : <>{t("Asigură masa echipei tale pentru")} {editionLabel}{t(". Taxa este de {0} lei de persoană.", [weeklyFeePerPerson])}</>} </p>
         </div>
 
         {/* Success Banner */}

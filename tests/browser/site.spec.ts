@@ -1,3 +1,4 @@
+import { multilingual } from './languages';
 import { test, expect, type Page } from '@playwright/test';
 
 // The isolated server trusts the loopback proxy. Give each viewport its own
@@ -42,11 +43,11 @@ test('public sections, bilingual controls, calendar, responsive assets, and 404 
   page.on('pageerror', error => errors.push(error.message));
   await page.goto('/');
   await expect(page.locator('html')).toHaveAttribute('lang', 'ro');
-  await expect(page.getByRole('button', { name: 'Română', exact: true })).toHaveCSS('background-image', /linear-gradient/);
+  if (multilingual) await expect(page.getByRole('button', { name: 'Română', exact: true })).toHaveCSS('background-image', /linear-gradient/);
   await expect(page.locator('h1')).toContainText('QUIZ SĂPTĂMÂNAL');
   await noOverflow(page);
   for (const id of ['registration', 'games', 'rulebook', 'prizes']) await expect(page.locator(`#${id}`)).toBeAttached();
-  await page.getByRole('button', { name: 'Calendar', exact: true }).click();
+  await page.getByRole('button', { name: /^(CALENDARUL SEZOANELOR|SEASON CALENDAR)$/, exact: true }).click();
   await expect(page.getByRole('dialog')).toBeVisible();
   const calendar = page.getByRole('dialog');
   for (const season of [1, 2]) {
@@ -72,15 +73,17 @@ test('public sections, bilingual controls, calendar, responsive assets, and 404 
   await expect(calendar.getByText('Miercuri, 2 decembrie', { exact: true })).toBeAttached();
   await page.getByRole('dialog').getByRole('button', { name: /^(Close|Închide)$/ }).click();
   await expect(page.getByRole('dialog')).toBeHidden();
-  await page.getByRole('button', { name: 'English', exact: true }).click();
-  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
-  await expect(page.locator('h1')).toContainText('WEEKLY QUIZ');
-  await expect(page.getByRole('button', { name: 'English', exact: true })).toHaveCSS('background-image', /linear-gradient/);
-  await page.getByRole('button', { name: 'Calendar', exact: true }).click();
-  await expect(calendar.locator('time')).toHaveCount(15);
-  await expect(calendar.getByText('Tuesday 27 October', { exact: true })).toBeAttached();
-  expect(await calendar.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
-  await calendar.getByRole('button', { name: /^(Close|Închide)$/ }).click();
+  if (multilingual) {
+    await page.getByRole('button', { name: 'English', exact: true }).click();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+    await expect(page.locator('h1')).toContainText('WEEKLY QUIZ');
+    await expect(page.getByRole('button', { name: 'English', exact: true })).toHaveCSS('background-image', /linear-gradient/);
+    await page.getByRole('button', { name: /^(CALENDARUL SEZOANELOR|SEASON CALENDAR)$/, exact: true }).click();
+    await expect(calendar.locator('time')).toHaveCount(15);
+    await expect(calendar.getByText('Tuesday 27 October', { exact: true })).toBeAttached();
+    expect(await calendar.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+    await calendar.getByRole('button', { name: /^(Close|Închide)$/ }).click();
+  }
   await noOverflow(page);
   await page.locator('#prizes').scrollIntoViewIfNeeded();
   for (const image of await page.locator('#prizes img').all()) {
@@ -205,11 +208,13 @@ test('all games load in both languages and switching tabs retains unfinished inp
   await expect(games.getByLabel('Numele țării', { exact: true })).toBeVisible();
   await games.getByRole('tab', { name: 'Wordle', exact: true }).click();
   await expect(games.getByRole('tabpanel').filter({ visible: true }).getByText('A', { exact: true })).toHaveCount(2);
-  await page.getByRole('button', { name: 'English', exact: true }).click();
-  for (const name of ['Reach the Target', 'Timeline', 'Connections', 'Guess the Country', 'Wordle']) {
-    await games.getByRole('tab', { name, exact: true }).click();
-    await expect(games.getByRole('tabpanel').filter({ visible: true })).toBeVisible();
-    await noOverflow(page);
+  if (multilingual) {
+    await page.getByRole('button', { name: 'English', exact: true }).click();
+    for (const name of ['Reach the Target', 'Timeline', 'Connections', 'Guess the Country', 'Wordle']) {
+      await games.getByRole('tab', { name, exact: true }).click();
+      await expect(games.getByRole('tabpanel').filter({ visible: true })).toBeVisible();
+      await noOverflow(page);
+    }
   }
   expect(errors).toEqual([]);
 });
@@ -364,10 +369,12 @@ test('leaderboard Excel preview, weekly updates, manual links, filters, ties, an
   await expect(leaderboard.getByLabel('Ediție', { exact: true }).locator('option')).toHaveCount(3);
   await expect(leaderboard.getByRole('row').filter({ hasText: 'Zero participation' })).toContainText('0');
   await leaderboard.screenshot({ path: `/private/tmp/leaderboard-${test.info().project.name}.png` });
-  await page.getByRole('button', { name: 'English', exact: true }).click();
-  await expect(leaderboard.getByRole('heading', { name: 'LEADERBOARD', exact: true })).toBeVisible();
-  await expect(first).toContainText('Your team');
-  await expect(first).toContainText('1.5');
+  if (multilingual) {
+    await page.getByRole('button', { name: 'English', exact: true }).click();
+    await expect(leaderboard.getByRole('heading', { name: 'LEADERBOARD', exact: true })).toBeVisible();
+    await expect(first).toContainText('Your team');
+    await expect(first).toContainText('1.5');
+  }
   await noOverflow(page);
   if (test.info().project.name === 'desktop') {
     await page.setViewportSize({ width: 1024, height: 768 });

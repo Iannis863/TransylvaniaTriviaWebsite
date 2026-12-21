@@ -1,3 +1,4 @@
+import { multilingual, publicLanguages } from './languages';
 import { test, expect, type Locator } from '@playwright/test';
 
 async function fitsHorizontally(locator: Locator) {
@@ -11,7 +12,7 @@ async function fitsHorizontally(locator: Locator) {
 }
 
 for (const width of [320, 768, 1024, 2560]) {
-  test(`public forms, game controls and calendar fit at ${width}px in both languages`, async ({ page }, info) => {
+  test(`public forms, game controls and calendar fit at ${width}px in enabled languages`, async ({ page }, info) => {
     test.skip(info.project.name !== 'desktop', 'Explicit viewport matrix runs once.');
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(error.message));
@@ -19,8 +20,8 @@ for (const width of [320, 768, 1024, 2560]) {
     await page.goto('/');
     await page.evaluate(() => document.fonts.ready);
 
-    for (const language of ['Română', 'English']) {
-      await page.getByRole('button', { name: language, exact: true }).click();
+    for (const language of publicLanguages) {
+      if (multilingual) await page.getByRole('button', { name: language, exact: true }).click();
       const romanian = language === 'Română';
       const snapshot = `/private/tmp/trivia-final-${width}-${romanian ? 'ro' : 'en'}`;
       await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
@@ -46,7 +47,7 @@ for (const width of [320, 768, 1024, 2560]) {
         if (name === 'Wordle') await panel.screenshot({ path: `${snapshot}-wordle.png` });
       }
 
-      await page.getByRole('button', { name: 'Calendar', exact: true }).click();
+      await page.getByRole('button', { name: /^(CALENDARUL SEZOANELOR|SEASON CALENDAR)$/, exact: true }).click();
       const calendar = page.getByRole('dialog');
       await expect(calendar).toBeVisible();
       await fitsHorizontally(calendar);

@@ -57,7 +57,7 @@ export default function MiniGamesHub() {
     const timer = window.setTimeout(warmGames, 1800);
     return () => { observer.disconnect(); clearTimeout(timer); };
   }, [!!content.data, nearGames]);
-  if (!content.data) return <section id="games" className="min-h-[700px] py-24 text-center text-purple-200">
+  if (!content.data) return <section id="games" className="min-h-[700px] py-12 md:py-16 text-center text-purple-200">
     {content.isError ? <button onClick={() => content.refetch()}>{t("Reîncearcă")}</button> : <GameLoading />}
   </section>;
   // Remount every game, its guesses, and its completion state together on a week/account change.
@@ -257,7 +257,7 @@ function WeeklyGames({ weekIndex, isPreview, weeklyData, nearGames }: { nearGame
   ];
 
   return (
-    <section id="games" className="py-24 px-4 sm:px-6 lg:px-8 relative">
+    <section id="games" className="py-12 md:py-16 px-4 sm:px-6 lg:px-8 relative">
       <div className="max-w-5xl mx-auto">
 
         {/* Section Header */}

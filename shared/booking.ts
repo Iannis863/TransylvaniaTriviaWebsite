@@ -1,3 +1,6 @@
+export const teamSize = { min: 1, max: 6 } as const;
+export const weeklyFeePerPerson = 10;
+
 export interface CapacityRules {
   initial: number;
   secondAt: number;

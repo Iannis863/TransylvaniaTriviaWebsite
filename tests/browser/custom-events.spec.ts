@@ -1,3 +1,4 @@
+import { multilingual } from './languages';
 import { test, expect, type Page, type APIRequestContext } from '@playwright/test';
 import type { CustomEventInput } from '../../shared/custom-events';
 import { createDeflate, deflateSync } from 'node:zlib';
@@ -126,7 +127,7 @@ test('custom page keeps authored details, books guests at fixed capacity, and cl
   await expect(page.getByRole('heading', { name: names[2], exact: true })).toHaveCount(0);
   const weekly = await (await page.request.get('/api/registrations/active')).json();
   expect(weekly.teams.some((team: { teamName: string }) => names.includes(team.teamName))).toBe(false);
-  await page.getByRole('button', { name: 'English', exact: true }).click();
+  if (multilingual) await page.getByRole('button', { name: 'English', exact: true }).click();
   await expect(page.locator('h1')).toHaveText(input.title);
   await expect(details).toContainText(input.feeLabel);
   await noOverflow(page);
@@ -287,8 +288,8 @@ test('admin uploads a collaborator PNG and prizes, preserves them on edits, and 
     expect(sideBySide).toBe(true);
   }
   await page.screenshot({ path: `/private/tmp/custom-event-collaboration-${test.info().project.name}.png`, fullPage: true });
-  await page.getByRole('button', { name: 'English', exact: true }).click();
-  await expect(prizes.getByRole('heading', { name: 'EVENT PRIZES', exact: true })).toBeAttached();
+  if (multilingual) await page.getByRole('button', { name: 'English', exact: true }).click();
+  if (multilingual) await expect(prizes.getByRole('heading', { name: 'EVENT PRIZES', exact: true })).toBeAttached();
   await expect(prizes.getByRole('heading', { name: 'Trofeul Hermes', exact: true })).toBeAttached();
   await expect(logos.getByRole('img', { name: 'Partenerul Hermes', exact: true })).toBeVisible();
 

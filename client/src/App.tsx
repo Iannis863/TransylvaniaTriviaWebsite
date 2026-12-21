@@ -1,5 +1,5 @@
 import { lazy, Suspense } from "react";
-import { t, useLanguage } from "@/lib/i18n";
+import { publicMultilingual, t, useLanguage } from "@/lib/i18n";
 import LanguageToggle from "@/components/LanguageToggle";
 import { Switch, Route } from "wouter";
 import { queryClient } from "./lib/queryClient";
@@ -35,7 +35,7 @@ function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
-        <LanguageToggle />
+        {publicMultilingual ? <LanguageToggle /> : <Route path="/admin" component={LanguageToggle} />}
         <Toaster />
         <PageErrorBoundary><Router /></PageErrorBoundary>
       </AuthProvider>

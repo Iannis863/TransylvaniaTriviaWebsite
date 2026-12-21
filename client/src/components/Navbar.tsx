@@ -60,9 +60,6 @@ export default function Navbar({
   const navRef       = useRef<HTMLElement>(null);
   const menuToggleRef = useRef<HTMLButtonElement>(null);
   const buttonRefs   = useRef<(HTMLButtonElement | null)[]>([]);
-  // Overlay span for each button — dark-colored duplicate, clipped to pill area
-  const overlayRefs  = useRef<(HTMLSpanElement | null)[]>([]);
-
   const cachedRects  = useRef<Array<{ left: number; width: number }>>([]);
   const cachedTops   = useRef<number[]>([]);
 
@@ -118,43 +115,6 @@ export default function Navbar({
     return () => window.removeEventListener("keydown", closeOnEscape);
   }, [mobileMenuOpen]);
 
-  // ─── Per-character clip: update each overlay's clip-path every spring tick ─
-  // For each button, the dark overlay is clipped to only the region where the
-  // spring pill overlaps that button — creating a per-pixel color reveal.
-  const applyClipPaths = useCallback(() => {
-    const pLeft = pillLeft.get();
-    const pWidth = pillWidth.get();
-    const pRight = pLeft + pWidth;
-
-    overlayRefs.current.forEach((overlay, i) => {
-      if (!overlay) return;
-      const rect = cachedRects.current[i];
-      if (!rect) return;
-
-      const bLeft  = rect.left;
-      const bWidth = rect.width;
-      const bRight = bLeft + bWidth;
-
-      // Intersection in button-local coordinates
-      const iLeft  = Math.max(pLeft, bLeft)  - bLeft; // pixels from button left
-      const iRight = Math.min(pRight, bRight) - bLeft; // pixels from button left
-
-      if (iLeft >= iRight) {
-        // No overlap — fully hide the dark overlay
-        overlay.style.clipPath = "inset(0 100% 0 0)";
-      } else {
-        // Partial or full overlap — clip to the pill's footprint on this button
-        const leftClip  = iLeft;
-        const rightClip = bWidth - iRight;
-        overlay.style.clipPath = `inset(0 ${rightClip}px 0 ${leftClip}px)`;
-      }
-    });
-  }, [pillLeft, pillWidth]);
-
-  // Drive clip-paths from the spring value on every animation frame
-  useMotionValueEvent(pillLeft, "change", applyClipPaths);
-  useMotionValueEvent(pillWidth, "change", applyClipPaths);
-
   const updatePillPosition = useCallback((y: number, snap = false) => {
     const tops  = cachedTops.current;
     const rects = cachedRects.current;
@@ -195,16 +155,14 @@ export default function Navbar({
     const left = lo.left + (hi.left - lo.left) * t;
     const width = lo.width + (hi.width - lo.width) * t;
     if (snap || shouldReduceMotion) {
-      // Jump the visible springs themselves: changing only their targets still
-      // animates from the initial width and briefly splits the first label.
+      // Avoid animating from zero width on the initial measurement.
       pillLeft.jump(left);
       pillWidth.jump(width);
-      applyClipPaths();
     } else {
       pillLeft.set(left);
       pillWidth.set(width);
     }
-  }, [pillLeft, pillWidth, shouldReduceMotion, applyClipPaths]);
+  }, [pillLeft, pillWidth, shouldReduceMotion]);
 
   // ─── Mount + resize ────────────────────────────────────────────────────────
   useLayoutEffect(() => {
@@ -278,23 +236,23 @@ export default function Navbar({
               <span className="truncate font-heading text-lg sm:text-xl text-gold-gradient tracking-widest leading-none drop-shadow">
                 TRANSILVANIA TRIVIA
               </span>
-              <span className="text-[10px] text-purple-300/80 font-medium tracking-wide flex items-center gap-1 mt-0.5">
+              <span className="text-[10px] max-[350px]:text-[9px] text-purple-300/80 font-medium tracking-wide max-[350px]:tracking-normal flex items-center gap-1 mt-0.5">
                 <span className="w-1.5 h-1.5 shrink-0 rounded-full bg-emerald-400 inline-block animate-ping motion-reduce:animate-none" />
                 <span className="truncate">{editionLabel}</span>
               </span>
             </div>
           </button>
 
-          {/* ── Desktop Nav with sliding pill + per-pixel clip-path reveal ── */}
+          {/* ── Desktop navigation ── */}
           <nav
             ref={navRef}
             aria-label={t("Navigare principală")}
             className="hidden xl:flex shrink-0 items-center gap-1 bg-purple-950/40 p-1 rounded-full border border-purple-800/40 relative"
           >
-            {/* The amber sliding background pill */}
+            {/* The outline stays visible around the filled registration button. */}
             <motion.div
               data-testid="navigation-highlight"
-              className="absolute inset-y-1 rounded-full bg-amber-400 shadow-[0_0_15px_rgba(246,184,40,0.45)] pointer-events-none"
+              className="absolute inset-y-1 rounded-full bg-purple-800/50 ring-2 ring-amber-200/90 ring-offset-1 ring-offset-purple-950 shadow-[0_0_15px_rgba(246,184,40,0.35)] pointer-events-none"
               aria-hidden="true"
               style={{ left: pillLeft, width: pillWidth, visibility: pillReady ? "visible" : "hidden" }}
             />
@@ -308,23 +266,12 @@ export default function Navbar({
                   ref={(el) => { buttonRefs.current[i] = el; }}
                   onClick={() => onNavigate(link.id)}
                   aria-current={activeSection === link.id ? "location" : undefined}
-                  className="relative z-10 flex shrink-0 items-center gap-1.5 px-2 2xl:px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap"
+                  className={`relative z-10 flex shrink-0 items-center gap-1.5 px-2 2xl:px-3 py-1.5 rounded-full text-xs whitespace-nowrap ${link.id === "registration"
+                    ? "gold-btn"
+                    : "font-medium text-purple-200 hover:text-white"}`}
                 >
-                  {/* Base layer — always light/purple (visible in un-highlighted areas) */}
-                  <Icon className="w-3.5 h-3.5 shrink-0 text-amber-400/80" />
-                  <span className="text-purple-200/80">{t(link.label)}</span>
-
-                  {/* Overlay layer — dark color, clipped to where the pill overlaps.
-                      clip-path is updated on every spring frame by applyClipPaths(). */}
-                  <span
-                    ref={(el) => { overlayRefs.current[i] = el; }}
-                    aria-hidden="true"
-                    className="absolute inset-0 flex items-center gap-1.5 px-2 2xl:px-3 text-xs font-medium text-purple-950 pointer-events-none overflow-hidden rounded-full"
-                    style={{ clipPath: "inset(0 100% 0 0)" }}
-                  >
-                    <Icon className="w-3.5 h-3.5 shrink-0 text-purple-950" />
-                    <span>{t(link.label)}</span>
-                  </span>
+                  <Icon className={`w-3.5 h-3.5 shrink-0 ${link.id === "registration" ? "" : "text-amber-400/80"}`} />
+                  <span>{t(link.label)}</span>
                 </button>
               );
             })}
@@ -379,7 +326,8 @@ export default function Navbar({
             ) : (
               <Button
                 onClick={() => setIsAuthOpen(true)}
-                className="hidden xl:flex shrink-0 gold-btn rounded-full text-xs font-heading tracking-wider px-4 py-1.5 h-8 items-center gap-1.5"
+                variant="outline"
+                className="hidden xl:flex shrink-0 border-purple-400/40 text-purple-200 hover:bg-purple-900/40 rounded-full text-xs font-heading tracking-wider px-4 py-1.5 h-8 items-center gap-1.5"
               >
                 <LogIn className="w-3.5 h-3.5" />
                  {t("AUTENTIFICARE")} </Button>
@@ -452,7 +400,8 @@ export default function Navbar({
                   setIsAuthOpen(true);
                   setMobileMenuOpen(false);
                 }}
-                className="w-full gold-btn rounded-xl py-6 text-sm font-heading tracking-widest flex items-center justify-center gap-2.5 mb-4 shadow-[0_0_20px_rgba(246,184,40,0.15)]"
+                variant="outline"
+                className="w-full border-purple-400/40 text-purple-200 hover:bg-purple-900/40 rounded-xl py-6 text-sm font-heading tracking-widest flex items-center justify-center gap-2.5 mb-4"
               >
                 <LogIn className="w-4 h-4" />
                  {t("AUTENTIFICARE")} </Button>
@@ -472,10 +421,10 @@ export default function Navbar({
                       setMobileMenuOpen(false);
                     }}
                     className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-xs font-medium text-left transition-colors ${
-                      isActive
-                        ? "bg-amber-400 text-purple-950 font-bold"
+                      link.id === "registration" ? "gold-btn" : isActive
+                        ? "bg-purple-800/50 text-white font-bold"
                         : "text-purple-200 hover:bg-purple-900/40"
-                    }`}
+                    } ${isActive ? "ring-2 ring-amber-200/90 ring-offset-1 ring-offset-purple-950" : ""}`}
                   >
                     <Icon className="w-4 h-4" />
                     {t(link.label)}

@@ -26,7 +26,7 @@ export default function LeaderboardSection() {
   }).filter(row => row.participates).sort((a, b) => b.visibleTotal - a.visibleTotal || a.name.localeCompare(b.name, locale()));
   const control = "w-full sm:w-auto max-w-full rounded-lg border border-purple-700/60 bg-[#170a28] px-3 py-2.5 text-sm text-purple-100 focus:outline-none focus:ring-2 focus:ring-amber-400";
   return (
-    <section id="leaderboard" className="px-4 py-20 sm:px-6 lg:px-8">
+    <section id="leaderboard" className="px-4 py-12 md:py-16 sm:px-6 lg:px-8">
       <div className="mx-auto max-w-5xl">
         <div className="mb-8 text-center">
           <Trophy className="mx-auto mb-3 h-8 w-8 text-amber-400" aria-hidden />

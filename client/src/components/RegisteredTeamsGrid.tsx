@@ -37,7 +37,7 @@ export default function RegisteredTeamsGrid({
   const percentageOccupied = Math.min(100, Math.round((teams.length / maxTeams) * 100));
 
   return (
-    <section data-testid={customEvent ? "custom-event-teams" : undefined} className="py-16 px-4 sm:px-6 lg:px-8 relative">
+    <section data-testid={customEvent ? "custom-event-teams" : undefined} className={`px-4 sm:px-6 lg:px-8 relative ${customEvent ? "py-16" : "py-8 md:py-12"}`}>
       <div className="max-w-5xl mx-auto">
 
         {/* Header & Capacity Telemetry */}

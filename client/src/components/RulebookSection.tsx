@@ -61,7 +61,7 @@ export default function RulebookSection() {
   ];
 
   return (
-    <section id="rulebook" className="py-24 px-4 sm:px-6 lg:px-8 relative">
+    <section id="rulebook" className="py-12 md:py-16 px-4 sm:px-6 lg:px-8 relative">
       <div className="max-w-5xl mx-auto">
 
         {/* Section Header */}

@@ -49,7 +49,7 @@ export default function PrizesSection({ customEvent, editionLabel, eventDate, we
   ];
 
   return (
-    <section id="prizes" data-testid={customEvent ? "custom-event-prizes" : undefined} className="py-24 px-4 sm:px-6 lg:px-8 relative">
+    <section id="prizes" data-testid={customEvent ? "custom-event-prizes" : undefined} className={`px-4 sm:px-6 lg:px-8 relative ${customEvent ? "py-24" : "py-12 md:py-16"}`}>
       <div className="max-w-5xl mx-auto">
 
         {/* Section Header */}

@@ -7,6 +7,7 @@ import { useAuth } from "@/lib/auth-context";
 import type { ActiveEditionState } from "@shared/schedule";
 import Navbar from "@/components/Navbar";
 import SiteLogo from "@/components/SiteLogo";
+import EditionCountdown from "@/components/EditionCountdown";
 import HeroSection from "@/components/HeroSection";
 import LiveRegistrationSection from "@/components/LiveRegistrationSection";
 import RegisteredTeamsGrid, { type RegisteredTeamItem } from "@/components/RegisteredTeamsGrid";
@@ -174,18 +175,18 @@ export default function Home() {
       />
 
       {/* Main Content Sections */}
-      <main className="flex-1 space-y-4">
+      <main className="flex-1">
 
-        {/* 1. Hero & Countdown Section */}
+        {/* 1. Hero Section */}
         <div id="hero">
           {scheduleState ? <HeroSection website={website} scheduleState={scheduleState}
             onRegisterClick={() => handleNavigate("registration")}
             registeredCount={registeredTeams.length}
             maxTeams={scheduleState.currentEdition.maxTeams}
-          /> : <section className="flex min-h-[92dvh] flex-col items-center px-4 pt-28 sm:pt-36">
+          /> : <section className="hero-layout flex flex-col items-center px-4">
             <SiteLogo src={smallLogo(defaultWebsite.logo)} width={144} height={144} fetchPriority="high"
-              className="mt-16 mb-2 aspect-square h-auto w-[282px] sm:w-[352px] md:w-[422px] lg:w-[440px] object-contain" />
-            <h1 className="text-center text-3xl sm:text-5xl font-heading tracking-widest text-gold-gradient">{t("QUIZ SĂPTĂMÂNAL")}</h1>
+              className="aspect-square h-auto w-[282px] sm:w-[352px] md:w-[422px] lg:w-[440px] object-contain" />
+            <h1 className="mt-2 md:mt-3 text-center text-3xl sm:text-5xl font-heading tracking-widest text-gold-gradient">{t("QUIZ SĂPTĂMÂNAL")}</h1>
             {!teamsError ? <p role="status" className="py-8">{t("Se încarcă…")}</p> :
               <button onClick={fetchRegistrations} disabled={isLoadingTeams} className="py-8 text-amber-300 underline">
                 {isLoadingTeams ? t("Se încarcă…") : t("Reîncearcă")}
@@ -194,10 +195,10 @@ export default function Home() {
         </div>
 
         {/* 2. Live Registration Section */}
-        {!scheduleState ? <section id="registration" className="min-h-[700px] py-12 text-center">
+        {!scheduleState ? <section id="registration" className="min-h-[700px] py-12 md:py-16 text-center">
           {teamsError && <div role="alert"><p>{t("Lista echipelor nu a putut fi actualizată. Încearcă din nou.")}</p>
             <button onClick={fetchRegistrations} className="mt-3 underline">{t("Reîncearcă")}</button></div>}
-        </section> : scheduleState.eventDate.getTime() <= Date.now() ? <section id="registration" className="py-12 px-4 text-center text-amber-300">{t("Înscrierile pentru această ediție s-au închis")}</section> : <LiveRegistrationSection
+        </section> : scheduleState.eventDate.getTime() <= Date.now() ? <section id="registration" className="py-12 md:py-16 px-4 text-center text-amber-300">{t("Înscrierile pentru această ediție s-au închis")}</section> : <LiveRegistrationSection
           key={scheduleState.currentEdition.id}
           editionId={scheduleState.currentEdition.id}
           expectedDate={scheduleState.eventDate.toISOString()}
@@ -216,6 +217,8 @@ export default function Home() {
           isLoading={isLoadingTeams}
           hasError={teamsError}
         />}
+
+        {scheduleState && <EditionCountdown scheduleState={scheduleState} venue={website.venue.short} />}
 
         {/* 4. Weekly Mini-Games Hub */}
         <MiniGamesHub />
