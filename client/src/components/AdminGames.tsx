@@ -95,8 +95,7 @@ export default function AdminGames({ api, selection, onWeekChange, openEdition }
       </select></label>
       <button disabled={saving || !game} className={button} onClick={() => {
         if (lang === "en") { setPreviewEnglish(value => !value); return; }
-        sessionStorage.setItem("admin_preview_week", String(index));
-        window.location.href = "/#games";
+        window.open(`/?previewWeek=${index}#games`, "_blank", "noopener,noreferrer");
       }}>{t("Previzualizează jocurile")} ↗</button>
     </div>
     {previewEnglish && game?.language === "en" && !stats && <WeeklyGames

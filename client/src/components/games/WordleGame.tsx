@@ -153,7 +153,7 @@ export default function WordleGame({ weeklyData, onStart, onSolve, isAlreadySolv
       <div className="text-center mb-6">
         <Badge className="bg-amber-500/20 text-amber-300 border-amber-400/40 text-xs mb-1">
            {t("Cuvântul Săptămânii •")} {WORD_LENGTH}  {t("Litere")} </Badge>
-        <p className="text-xs text-purple-300/80">{t("Număr nelimitat de încercări. Trebuie să fie un cuvânt valid.")}</p>
+        <p className="text-xs text-purple-300/80">{t("Găsește cuvântul de 5 litere, fără diacritice. Ai încercări nelimitate.")}</p>
       </div>
 
       {/* Grid Container with Scrolling */}

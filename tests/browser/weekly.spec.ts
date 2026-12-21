@@ -21,18 +21,18 @@ test.afterEach(async ({page}) => {
 });
 
 const games = (page:Page) => page.locator("#games");
-async function wordle(page: Page, tap:boolean) {
+async function wordle(page: Page, tap:boolean, word="MASCA") {
   const button = (name:string) => games(page).getByRole("button",{name,exact:true});
   const press = async (target:Locator) => tap ? target.tap() : target.click();
   await press(button("Trimite cuvântul"));
   await expect(page.getByText("Cuvânt incomplet").first()).toBeVisible();
-  for (const letter of "MASCA") await press(button(letter));
+  for (const letter of word) await press(button(letter));
   await press(button("Trimite cuvântul"));
 }
-const count = (page:Page,n:number) => expect(games(page).getByText(n+" DIN 5 JOCURI COMPLETATE",{exact:true})).toBeVisible();
+const count = (page:Page,n:number) => expect(games(page).getByText(n+" DIN 5 JOCURI REZOLVATE",{exact:true})).toBeVisible();
 const noOverflow = async (page:Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth+1)).toBe(true);
 
-test("guest plays five games, reloads and replays with one weekly browser", async ({page,isMobile}) => {
+test("guest unlock requires a successful clue response and follows eligibility after reload", async ({page,isMobile}) => {
   test.setTimeout(90000);
   if (isMobile) {
     await page.setViewportSize({width:320,height:680});
@@ -49,6 +49,10 @@ test("guest plays five games, reloads and replays with one weekly browser", asyn
   const press = (name:string) => area.getByRole("button",{name,exact:true}).click();
   const clock = await (await page.request.get("/api/puzzles/week")).json();
   const report = async () => (await (await page.request.get("/api/admin/games/"+clock.weekIndex+"/stats",{headers})).json()).sections[2];
+  await expect(area.getByText("RUNDA SURPRIZĂ",{exact:true})).toBeVisible();
+  await expect(area.getByText("PROGRESUL TĂU",{exact:true})).toBeVisible();
+  await expect(area.getByText("Rezolvă toate cele 5 jocuri și descoperă categoria Rundei Surpriză!")).toBeVisible();
+  await expect(area.getByText("Găsește cuvântul de 5 litere, fără diacritice. Ai încercări nelimitate.")).toBeVisible();
   await tab("Atinge Ținta");
   await expect(area.getByRole("button",{name:"Combină"})).toBeDisabled();
   const initial = await report();
@@ -87,18 +91,28 @@ test("guest plays five games, reloads and replays with one weekly browser", asyn
   const country = panel.getByLabel("Numele țării");
   await country.fill("Franța");
   await press("Franța");
+  await page.route("**/api/editions/*/clue",route => route.fulfill({status:403}),{times:1});
   await country.fill("România");
   await press("România");
   await count(page,5);
+  await expect(area.getByText(/Indiciul nu a putut fi încărcat/)).toBeVisible();
+  await expect(area.getByText("RUNDA SURPRIZĂ",{exact:true})).toBeVisible();
+  await expect(area.getByText("CATEGORIE DEBLOCATĂ")).toHaveCount(0);
+  await area.getByRole("button",{name:"Reîncearcă",exact:true}).click();
+  await expect(area.getByText("CATEGORIE DEBLOCATĂ")).toBeVisible();
+  await expect(area.getByText(/Rezolvă toate cele/)).toHaveCount(0);
   await area.getByRole("button",{name:/DESCHIDE PERGAMENTUL SECRET/}).click();
   await expect(page.getByRole("dialog").getByText(/Secret din test/)).toBeVisible();
   await page.reload();
   await count(page,5);
-  await area.getByRole("button",{name:/Resetează \(0\/5\)/}).click();
-  await page.getByRole("button",{name:"Da, resetează"}).click();
-  await count(page,0);
-  await wordle(page,isMobile);
-  await count(page,1);
+  await expect(area.getByText("CATEGORIE DEBLOCATĂ")).toBeVisible();
+  await expect(area.getByRole("button",{name:/Resetează/})).toHaveCount(0);
+  await page.request.patch("/api/admin/editions/game-test/game-week",{headers,data:{index:null}});
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(area.getByText("MOD ANTRENAMENT")).toBeVisible();
+  await count(page,5);
+  await expect(area.getByText("CATEGORIE DEBLOCATĂ")).toHaveCount(0);
+  await expect(area.getByRole("button",{name:/PERGAMENTUL/})).toHaveCount(0);
   await expect.poll(async () => (await report()).finished).toBe(initial.finished+1);
   const after = await report();
   expect(after.starts).toBe(initial.starts+1);
@@ -144,15 +158,31 @@ test("shared solve reaches a teammate mid-game, admin links work and preview sta
   await expect(page.getByText("Date indisponibile").first()).toBeVisible();
   await page.getByRole("button",{name:"Săptămâna curentă"}).click();
   await page.getByRole("tab",{name:"Jocuri",exact:true}).click();
+  await page.getByRole("button",{name:"Săptămâna următoare"}).click();
+  const selector = page.getByRole("combobox",{name:/Săptămâna jocurilor/});
+  const selected = await selector.inputValue();
   const traffic:string[]=[];
-  page.on("request",request => {
+  page.context().on("request",request => {
     if (/puzzles\/play|games\/progress|\/clue/.test(request.url())) traffic.push(request.url());
   });
+  const popup = page.waitForEvent("popup");
   await page.getByRole("button",{name:/Previzualizează jocurile/}).click();
-  await expect(games(page).getByText(/Previzualizare: săptămâna/)).toBeVisible();
-  await wordle(page,isMobile);
-  await count(page,1);
+  const preview = await popup;
+  await expect(games(preview).getByText(/Previzualizare: săptămâna/)).toContainText(selected);
+  expect(await preview.evaluate(() => window.opener === null)).toBe(true);
+  const {wordleWord} = await (await preview.request.get("/api/puzzles/content/"+selected)).json();
+  await wordle(preview,isMobile,wordleWord);
+  await count(preview,1);
+  await games(preview).getByRole("button",{name:/Resetează/}).click();
+  await preview.getByRole("button",{name:"Da, resetează"}).click();
+  await count(preview,0);
+  await preview.close();
   expect(traffic).toEqual([]);
+  await expect(page).toHaveURL(/\/admin$/);
+  await expect(selector).toHaveValue(selected);
+  await expect(page.getByRole("tab",{name:"Jocuri",exact:true})).toHaveAttribute("aria-selected","true");
+  await expect(page.getByLabel("Parolă de Administrator")).toHaveCount(0);
+  expect(await page.evaluate(() => sessionStorage.getItem("admin_preview_week"))).toBeNull();
 });
 
 test("released places, practice after unlinking, and a future preview", async ({page}) => {
@@ -174,7 +204,7 @@ test("released places, practice after unlinking, and a future preview", async ({
   const response = await page.request.patch("/api/admin/editions/game-test/game-week",{headers,data:{index:null}});
   expect(response.ok()).toBe(true);
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await expect(games(page).getByText(/doar pentru antrenament/)).toBeVisible();
+  await expect(games(page).getByText("Săptămâna aceasta nu avem quiz, dar poți încerca cele 5 jocuri!")).toBeVisible();
   await expect(games(page).getByRole("button",{name:/STAREA LACĂTULUI/})).toHaveCount(0);
   const {weekIndex} = await (await page.request.get("/api/puzzles/week")).json();
   const changes:string[] = [];
@@ -228,5 +258,83 @@ test.describe("public game language", () => {
       await expect(games(page).getByRole("tab",{name:"Ghicește Țara",exact:true})).toBeVisible();
       if (preview) await page.evaluate(() => sessionStorage.removeItem("admin_preview_week"));
     }
+  });
+});
+
+test("game prompts follow login, team membership, practice and sign-out", async ({page,isMobile}) => {
+  if (isMobile) await page.setViewportSize({width:320,height:680});
+  const name = "Echipa " + "M".repeat(75) + Date.now();
+  const team = await (await page.request.post("/__test/team",{data:{name}})).json();
+  const email = "player-" + Date.now() + "@example.test";
+  const password = "test-pass-123";
+  await page.request.post("/api/auth/logout");
+  expect((await page.request.post("/api/auth/register",{data:{name:"Alina",email,password}})).ok()).toBe(true);
+  await page.request.post("/api/auth/logout");
+  await page.goto("/#games");
+  const area = games(page);
+  const title = area.getByRole("heading",{name:"JOCURILE SĂPTĂMÂNII",exact:true});
+  const login = area.getByRole("button",{name:"Autentifică-te",exact:true});
+  const manage = area.getByRole("button",{name:"Creează o echipă sau alătură-te uneia",exact:true});
+  const dialog = page.getByRole("dialog");
+  await expect(title).toBeVisible();
+  await expect(area.getByText("Vrei să joci în echipă?")).toBeVisible();
+  await login.click();
+  await dialog.getByLabel("Email",{exact:true}).fill(email);
+  await dialog.getByLabel("Parolă",{exact:true}).fill(password);
+  await dialog.getByRole("button",{name:"INTRĂ ÎN CONT",exact:true}).click();
+  await expect(dialog).toBeHidden();
+  await expect(manage).toBeVisible();
+  await expect(title).toBeVisible();
+  await expect(area.getByText("PROGRESUL TĂU")).toBeVisible();
+  await expect(area.getByText("Rezolvă toate cele 5 jocuri și descoperă categoria Rundei Surpriză!")).toBeVisible();
+  await expect(login).toHaveCount(0);
+  await manage.click();
+  await expect(dialog.getByLabel("Nume Echipă")).toBeVisible();
+  await dialog.getByLabel("Cod de invitație").fill(team.inviteCode);
+  await dialog.getByRole("button",{name:"INTRĂ ÎN ECHIPĂ",exact:true}).click();
+  await expect(dialog).toBeHidden();
+  await expect(area.getByText("PROGRES COMUN · "+name,{exact:true})).toBeVisible();
+  await expect(area.getByText("Rezolvați împreună cele 5 jocuri și descoperiți categoria Rundei Surpriză!")).toBeVisible();
+  await expect(manage).toHaveCount(0);
+  await expect(login).toHaveCount(0);
+  await expect(title).toBeVisible();
+  await noOverflow(page);
+  const focus = () => page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  expect((await page.request.patch("/api/admin/editions/game-test/game-week",{headers,data:{index:null}})).ok()).toBe(true);
+  await focus();
+  await expect(area.getByText("Săptămâna aceasta nu avem quiz, dar vă puteți antrena împreună!")).toBeVisible();
+  expect((await page.request.post("/api/teams/leave")).ok()).toBe(true);
+  await focus();
+  await expect(manage).toBeVisible();
+  await expect(area.getByText("Săptămâna aceasta nu avem quiz, dar poți încerca cele 5 jocuri!")).toBeVisible();
+  expect((await page.request.post("/api/auth/logout")).ok()).toBe(true);
+  await focus();
+  await expect(login).toBeVisible();
+  await expect(manage).toHaveCount(0);
+  await expect(area.getByText("PROGRESUL TĂU")).toBeVisible();
+});
+
+test.describe("server reset labels", () => {
+  test.use({locale:"en-US",timezoneId:"America/Los_Angeles"});
+  test("normal Wednesday and replacement Thursday are shown in Romanian local time", async ({page}) => {
+    const {getWeekDateRange,getRealCurrentWeekIndex} = await import("../../shared/puzzle-week");
+    const {getEditionForWeek} = await import("../../client/src/lib/weeklyEngine");
+    let serverTime = new Date("2026-12-02T18:00:00Z");
+    await page.route("**/api/puzzles/week",async route => {
+      const weekIndex = getRealCurrentWeekIndex(serverTime);
+      await route.fulfill({json:{ weekIndex, edition:getEditionForWeek(weekIndex), serverTime,
+        nextResetAt:getWeekDateRange(weekIndex).nextResetAt }});
+    });
+    await page.goto("/#games");
+    const area = games(page);
+    await expect(area.locator("time")).toHaveText("Jocuri noi joi, 3 decembrie, ora 00:00");
+    await expect(area.getByText("RUNDA SURPRIZĂ",{exact:true})).toBeVisible();
+    await expect(area.locator("p").filter({hasText:"Rezolvă toate cele"})).not.toContainText("decembrie");
+    serverTime = new Date("2026-12-21T18:00:00Z");
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(area.locator("time")).toHaveText("Jocuri noi miercuri, 23 decembrie, ora 00:00");
+    await expect(area.getByText("MOD ANTRENAMENT",{exact:true})).toBeVisible();
+    await expect(area.getByRole("button",{name:/Resetează/})).toHaveCount(0);
+    await noOverflow(page);
   });
 });

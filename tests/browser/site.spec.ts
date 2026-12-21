@@ -399,6 +399,7 @@ test('server clock resets completed games, changes puzzles, and clears unfinishe
   const before = new Date('2026-10-13T20:59:55Z');
   let serverTime = before;
   const previousWeek = getPuzzleWeekId(getRealCurrentWeekIndex(before));
+  await page.route('**/api/editions/*/clue', route => route.fulfill({ json: { clue: 'Indiciul săptămânii' } }));
   await page.clock.install({ time: before });
   await page.route('**/api/puzzles/week', async route => {
     const index = getRealCurrentWeekIndex(serverTime);
@@ -414,7 +415,7 @@ test('server clock resets completed games, changes puzzles, and clears unfinishe
   expect((await page.request.post('/__test/team', { data: { name } })).status()).toBe(200);
   await page.goto('/#games');
   const games = page.locator('#games');
-  await expect(games.getByText('5 DIN 5 JOCURI COMPLETATE', { exact: true })).toBeVisible();
+  await expect(games.getByText('5 DIN 5 JOCURI REZOLVATE', { exact: true })).toBeVisible();
   await games.getByRole('button', { name: /DESCHIDE PERGAMENTUL SECRET/ }).click();
   await expect(page.getByRole('dialog').getByText('LACĂTUL ESTE DESCHIS', { exact: true })).toBeVisible();
   await page.getByRole('dialog').getByRole('button', { name: 'AM REȚINUT SECRETUL', exact: true }).click();
@@ -423,7 +424,7 @@ test('server clock resets completed games, changes puzzles, and clears unfinishe
   await expect(games.getByText(String(oldPuzzle.target), { exact: true }).first()).toBeVisible();
   serverTime = new Date('2026-10-13T21:00:01Z');
   await page.clock.runFor(7000);
-  await expect(games.getByText('0 DIN 5 JOCURI COMPLETATE', { exact: true })).toBeVisible();
+  await expect(games.getByText('0 DIN 5 JOCURI REZOLVATE', { exact: true })).toBeVisible();
   await expect(page.getByRole('dialog')).toBeHidden();
   await games.getByRole('tab', { name: 'Atinge Ținta', exact: true }).click();
   const fresh = getTargetPuzzle(getRealCurrentWeekIndex(serverTime));
@@ -435,7 +436,7 @@ test('server clock resets completed games, changes puzzles, and clears unfinishe
   // Simulate a sleeping tab/device waking a week later with a clock that still shows last week.
   serverTime = new Date('2026-10-20T21:00:01Z');
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await expect(games.getByText('0 DIN 5 JOCURI COMPLETATE', { exact: true })).toBeVisible();
+  await expect(games.getByText('0 DIN 5 JOCURI REZOLVATE', { exact: true })).toBeVisible();
   await expect(games.getByRole('tabpanel').filter({ visible: true }).getByText('A', { exact: true })).toHaveCount(1);
   await games.getByRole('button', { name: /VERIFICĂ STAREA LACĂTULUI/ }).click();
   await expect(page.getByRole('dialog').getByText('LACĂTUL ESTE BLOCAT (0/5)', { exact: true })).toBeVisible();

@@ -91,7 +91,11 @@ test("venue presets, artwork, bilingual copy and prizes publish independently an
     await expect(dialog).toBeHidden();
     await expect(row).toContainText("Test " + section);
     await row.getByRole("button", { name: "Activează" }).click();
-    await expect(row).toContainText("Pe site");
+    if (section === "Subtitlu") {
+      await expect(row.getByRole("button", { name: "Activează" })).toHaveCount(0);
+      await expect(row).toContainText("Inactiv pe pagina principală");
+      await expect(row).not.toContainText("Pe site");
+    } else await expect(row).toContainText("Pe site");
   }
   await home.reload();
   await expect(home.locator("#hero h1")).toHaveText("SEARĂ LA CINCIN");
@@ -128,7 +132,11 @@ test("venue presets, artwork, bilingual copy and prizes publish independently an
     await expect(row).toContainText("Test " + section);
     await row.getByRole("button", { name: "Configurația anterioară" }).click();
     await row.getByRole("button", { name: "Activează" }).click();
-    await expect(row).toContainText("Pe site");
+    if (section === "Subtitlu") {
+      await expect(row.getByRole("button", { name: "Activează" })).toHaveCount(0);
+      await expect(row).toContainText("Inactiv pe pagina principală");
+      await expect(row).not.toContainText("Pe site");
+    } else await expect(row).toContainText("Pe site");
     await row.getByRole("button", { name: "Configurația următoare" }).click();
     await row.getByRole("button", { name: "Șterge", exact: true }).click();
     await expect(row).toContainText("1 / 1");

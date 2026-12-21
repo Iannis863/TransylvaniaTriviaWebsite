@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Sparkles, Crown, CheckCircle2, Lock, Unlock, Scroll, RotateCcw, Calculator, Compass, ListOrdered, Layers, FileText, AlertTriangle } from "lucide-react";
+import { Sparkles, Crown, CheckCircle2, Lock, Unlock, Scroll, Clock, RotateCcw, Calculator, Compass, ListOrdered, Layers, FileText, AlertTriangle } from "lucide-react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -272,6 +272,33 @@ export function WeeklyGames({ analytics, weekIndex, isPreview, weeklyData, nearG
     staleTime: 0,
   });
 
+  const unlocked = !!edition && !isPreview && allSolved && clueQuery.isSuccess && !!clueQuery.data.clue?.trim();
+  const PillIcon = !edition ? Sparkles : unlocked ? Unlock : Lock;
+  const reset = new Date(weeklyData.nextResetAt);
+  const resetDay = reset.toLocaleDateString(locale(), {
+    timeZone: "Europe/Bucharest", weekday: "long", day: "numeric", month: "long",
+  });
+  const resetTime = reset.toLocaleTimeString(locale(), {
+    timeZone: "Europe/Bucharest", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  });
+
+  function description() {
+    if (!edition) return team
+      ? t("Săptămâna aceasta nu avem quiz, dar vă puteți antrena împreună!")
+      : t("Săptămâna aceasta nu avem quiz, dar poți încerca cele 5 jocuri!");
+    if (unlocked) return t("Deschide pergamentul secret pentru a vedea categoria Rundei Surpriză!");
+    if (solvedCount === 5) {
+      if (isPreview || progressError) return null;
+      return clueQuery.isError || (clueQuery.isSuccess && !clueQuery.data.clue?.trim())
+        ? t("Indiciul nu a putut fi încărcat. Reîncearcă în câteva momente.")
+        : t("Se încarcă indiciul…");
+    }
+    return team
+      ? t("Rezolvați împreună cele 5 jocuri și descoperiți categoria Rundei Surpriză!")
+      : t("Rezolvă toate cele 5 jocuri și descoperă categoria Rundei Surpriză!");
+  }
+  const intro = description();
+
   const gamesConfig = [
     { id: "wordle", type: "WORDLE", name: "1. Wordle", desc: t("Cuvântul Săptămânii"), icon: FileText },
     { id: "target", type: "TARGET", name: t("2. Atinge Ținta"), desc: t("3 Numere, 2 Pași"), icon: Calculator },
@@ -287,25 +314,23 @@ export function WeeklyGames({ analytics, weekIndex, isPreview, weeklyData, nearG
         {/* Section Header */}
         <div className="text-center mb-10">
           <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-purple-950/80 border border-purple-600/40 text-[10px] sm:text-xs font-semibold uppercase tracking-[0.2em] text-purple-300 mb-3 shadow-[0_0_15px_rgba(168,85,247,0.2)]">
-            <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-             {t("Antrenament Săptămânal de Trivia")} </div>
+            <PillIcon aria-hidden="true" className="w-3.5 h-3.5 text-amber-400" />
+            <span aria-live="polite">{!edition ? t("MOD ANTRENAMENT") : unlocked ? t("CATEGORIE DEBLOCATĂ") : t("RUNDA SURPRIZĂ")}</span>
+          </div>
           <h2 className="text-3xl sm:text-5xl font-heading tracking-widest text-gold-gradient">
-             {t("CENTRUL DE JOCURI AL ECHIPEI")} </h2>
-          <p className="text-purple-200/80 text-sm sm:text-base max-w-xl mx-auto mt-2 font-light">
-             {t("Fiecare membru poate rezolva puzzle-uri pentru echipă.")}{" "}
-            {weeklyData.hasEvent
-              ? t("Finalizarea completă (5/5) dezvăluie indiciul despre runda secretă a evenimentului din această săptămână.")
-              : t("În această săptămână nu avem eveniment, așa că jocurile sunt doar pentru antrenament, fără un indiciu secret.")}{" "}
-             {t("Jocuri noi {0} (ora României).", [new Date(weeklyData.nextResetAt).toLocaleString(locale(), {
-               timeZone: "Europe/Bucharest", weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
-             })])} </p>
+            {t("JOCURILE SĂPTĂMÂNII")}
+          </h2>
+          {intro && <p className="text-purple-200/80 text-sm sm:text-base max-w-xl mx-auto mt-2 font-light">{intro}</p>}
         </div>
 
         {isPreview && (
           <p className="mb-6 text-center text-sm text-amber-300">
              {t("Previzualizare: săptămâna")} {weekIndex}{t(". Progresul echipei nu este modificat.")}{" "}
             <button className="underline" onClick={closePreview ?? (() => {
-              sessionStorage.removeItem("admin_preview_week");
+              const url = new URL(window.location.href);
+              url.searchParams.delete("previewWeek");
+              history.replaceState(history.state, "", url);
+              try { sessionStorage.removeItem("admin_preview_week"); } catch { /* Storage may be disabled. */ }
               window.dispatchEvent(new Event("storage"));
             })}>
               {closePreview ? t("Închide") : t("Revino la săptămâna curentă")}</button>
@@ -328,48 +353,59 @@ export function WeeklyGames({ analytics, weekIndex, isPreview, weeklyData, nearG
                 </div>
 
                 <div className="min-w-0">
-                  <div className="break-words text-[11px] uppercase tracking-wider font-bold text-purple-300">
-                     {t("Progres Comun:")} <strong className="text-amber-300">{team ? team.name : t("Echipa Ta")}</strong>
+                  <div className="[overflow-wrap:anywhere] text-[11px] uppercase tracking-wider font-bold text-purple-300">
+                    {team ? <>{t("PROGRES COMUN")} · <strong className="text-amber-300">{team.name}</strong></> : t("PROGRESUL TĂU")}
                   </div>
                   <div className="font-heading text-2xl sm:text-3xl text-white mt-0.5">
-                    {solvedCount}  {t("DIN 5 JOCURI COMPLETATE")} </div>
-                  {!isPreview && weeklyData.hasEvent && (
-                    <div className="text-xs text-amber-300/90 font-medium mt-1">
-                      {allSolved
-                        ? t("✨ Toate cheile au fost obținute! Lacătul este descuiat.")
-                        : t("🔒 Lacătul este blocat. Mai sunt {0} puzzle-uri de rezolvat pentru indiciu.", [5 - solvedCount])}
-                    </div>
+                    {solvedCount} {t("DIN 5 JOCURI REZOLVATE")}
+                  </div>
+                  {!team && !isPreview && (
+                    <p className="mt-1 text-xs text-purple-300/75">
+                      {!user && <>{t("Vrei să joci în echipă?")}{" "}</>}
+                      <button type="button" className="text-left text-amber-300/90 hover:text-amber-200 hover:underline underline-offset-2"
+                        onClick={() => window.dispatchEvent(new CustomEvent("open-auth-modal"))}>
+                        {user ? t("Creează o echipă sau alătură-te uneia") : t("Autentifică-te")}
+                      </button>
+                    </p>
                   )}
                 </div>
               </div>
 
-              {/* Action Buttons */}
-              <div className="flex flex-col sm:flex-row items-center gap-3 w-full md:w-auto">
-                {!isPreview && weeklyData.hasEvent && (
+              <div className="flex flex-col items-center gap-3 w-full min-w-0 md:w-auto md:max-w-[48%]">
+                {!isPreview && edition && (
                   <Button
-                    onClick={() => setIsClueModalOpen(true)}
-                    className={allSolved
-                      ? "gold-btn rounded-full px-6 py-6 font-heading text-base tracking-wider shadow-[0_0_25px_rgba(246,184,40,0.4)] group flex items-center gap-2"
-                      : "purple-btn rounded-full px-6 py-6 font-heading text-sm tracking-wider group flex items-center gap-2"}
+                    disabled={solvedCount === 5 && !unlocked && (!allSolved || clueQuery.isFetching)}
+                    onClick={() => {
+                      if (solvedCount === 5 && !unlocked) void clueQuery.refetch();
+                      else setIsClueModalOpen(true);
+                    }}
+                    className={unlocked
+                      ? "gold-btn rounded-full max-w-full h-auto min-h-12 whitespace-normal px-4 sm:px-6 py-2 font-heading text-base tracking-wider shadow-[0_0_25px_rgba(246,184,40,0.4)] group flex items-center gap-2"
+                      : "purple-btn rounded-full max-w-full h-auto min-h-12 whitespace-normal px-4 sm:px-6 py-2 font-heading text-sm tracking-wider group flex items-center gap-2"}
                   >
-                    {allSolved ? (
+                    {unlocked ? (
                       <>
                         <Unlock className="w-5 h-5 text-purple-950" />
-                         {t("DESCHIDE PERGAMENTUL SECRET")} </>
+                        {t("DESCHIDE PERGAMENTUL SECRET")}
+                      </>
                     ) : (
                       <>
                         <Lock className="w-4 h-4 text-purple-300" />
-                         {t("VERIFICĂ STAREA LACĂTULUI (")}{solvedCount}/5)
+                        {solvedCount < 5 ? <>{t("VERIFICĂ STAREA LACĂTULUI (")}{solvedCount}/5)</>
+                          : !allSolved || clueQuery.isFetching ? t("VERIFICĂ STAREA LACĂTULUI") : t("Reîncearcă")}
                       </>
                     )}
-                    <span className="w-7 h-7 rounded-full bg-black/10 dark:bg-white/15 flex items-center justify-center text-xs group-hover:translate-x-1 group-hover:-translate-y-0.5 transition-transform">
+                    <span aria-hidden="true" className="w-7 h-7 shrink-0 rounded-full bg-black/10 dark:bg-white/15 flex items-center justify-center text-xs group-hover:translate-x-1 group-hover:-translate-y-0.5 transition-transform">
                       →
                     </span>
                   </Button>
                 )}
 
-                {/* Reset helper */}
-                <button
+                <div className="flex items-center gap-1.5 px-2 py-1 text-xs text-purple-300/75">
+                  <Clock aria-hidden="true" className="w-3.5 h-3.5 shrink-0" />
+                  <time dateTime={weeklyData.nextResetAt}>{t("Jocuri noi {0}, ora {1}", [resetDay, resetTime])}</time>
+                </div>
+                {isPreview && <button
                   type="button"
                   onClick={() => setIsResetDialogOpen(true)}
                   disabled={isResetting || savingCount > 0}
@@ -377,9 +413,9 @@ export function WeeklyGames({ analytics, weekIndex, isPreview, weeklyData, nearG
                   title={t("Resetează puzzle-urile la 0/5")}
                 >
                   <RotateCcw className={`w-3.5 h-3.5 ${isResetting ? "animate-spin" : ""}`} />
-                   {t("Resetează (0/5)")} </button>
+                  {t("Resetează (0/5)")}
+                </button>}
               </div>
-
             </div>
 
             {/* Mini-Games Status Grid */}
@@ -533,14 +569,14 @@ export function WeeklyGames({ analytics, weekIndex, isPreview, weeklyData, nearG
 
       {/* Secret Clue Card Modal (Strictly gated) */}
       {!isPreview && weeklyData.hasEvent && <SecretClueModal
-        isOpen={isClueModalOpen}
+        isOpen={isClueModalOpen && (solvedCount < 5 || unlocked)}
         onClose={() => setIsClueModalOpen(false)}
-        secretClue={allSolved && !progressError && !clueQuery.isError && clueQuery.data?.clue ? clueQuery.data.clue : (clueQuery.isError ? t("Indiciul nu a putut fi încărcat. Reîncearcă în câteva momente.") : t("Se încarcă indiciul…"))}
+        secretClue={unlocked ? clueQuery.data.clue : ""}
         seasonNumber={edition?.seasonNumber ?? 0}
         editionNumber={edition?.editionNumber ?? 0}
         solvedCount={solvedCount}
         totalGames={5}
-        isUnlocked={allSolved}
+        isUnlocked={unlocked}
       />}
 
       {/* Reset Confirmation Dialog */}

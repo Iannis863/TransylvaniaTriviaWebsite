@@ -128,7 +128,7 @@ function Editor({ item, create, active, save, close }: {
         {error && <p role="alert" className="text-red-300">{error}</p>}
         <div className="flex flex-wrap justify-end gap-2">
           <button type="button" className={button} disabled={pending} onClick={close}>{t("Anulează")}</button>
-          <button className={gold} disabled={pending}>{pending ? t("Se salvează…") : active && !create ? t("Salvează pe site") : t("Salvează configurația")}</button>
+          <button className={gold} disabled={pending}>{pending ? t("Se salvează…") : active && item.section !== "subtitle" && !create ? t("Salvează pe site") : t("Salvează configurația")}</button>
         </div>
       </form>
     </DialogContent>
@@ -190,7 +190,7 @@ function Picker({ section, library, venue, change, busy }: {
       {items.length > 1 && <button className="grid size-10 shrink-0 place-items-center rounded-full text-amber-300 hover:bg-purple-800/40 disabled:opacity-30" disabled={index === items.length - 1} aria-label={t("Configurația următoare")} onClick={() => step(1)}><ChevronRight /></button>}
     </div>
     <div aria-live="polite" className="flex items-center gap-2 text-sm text-purple-200"><span className="min-w-0 flex-1 break-words">{item.label}</span>
-      {active && <span className="inline-flex items-center gap-1 text-xs text-emerald-300"><Check className="size-4" />{t("Pe site")}</span>}
+      {active && section !== "subtitle" && <span className="inline-flex items-center gap-1 text-xs text-emerald-300"><Check className="size-4" />{t("Pe site")}</span>}
       <span className="text-xs tabular-nums text-purple-300">{index + 1} / {items.length}</span>
     </div>
     <div className="flex flex-wrap gap-2">

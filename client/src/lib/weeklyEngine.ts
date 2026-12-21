@@ -5,7 +5,8 @@ export { EPOCH_START, getRealCurrentWeekIndex, getWeekDateRange, getPuzzleWeekId
 
 export function getPreviewWeekIndex(): number | null {
   try {
-    const value = sessionStorage.getItem("admin_preview_week");
+    const requested = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("previewWeek") : null;
+    const value = requested ?? sessionStorage.getItem("admin_preview_week");
     if (value === null || !/^\d+$/.test(value)) return null;
     const index = Number(value);
     return Number.isSafeInteger(index) && index <= 10000 ? index : null;

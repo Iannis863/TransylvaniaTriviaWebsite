@@ -30,7 +30,7 @@ async function noPageOverflow(page: Page) {
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
 }
 
-test('secret clue and confirmation dialogs remain reachable on narrow and landscape screens', async ({ page }) => {
+test('secret clue dialog and weekly reset date remain reachable on narrow and landscape screens', async ({ page }) => {
   await useEventWeek(page);
   await page.goto('/');
   for (const language of publicLanguages) {
@@ -47,14 +47,9 @@ test('secret clue and confirmation dialogs remain reachable on narrow and landsc
       await back.click();
       await expect(clue).toBeHidden();
 
-      await page.locator('#games').getByRole('button', { name: ro ? 'Resetează (0/5)' : 'Reset (0/5)', exact: true }).click();
-      const confirmation = page.getByRole('alertdialog');
-      await expect(confirmation).toBeVisible();
-      await fitsDialog(confirmation);
-      const cancel = confirmation.getByRole('button', { name: ro ? 'Anulează' : 'Cancel', exact: true });
-      await cancel.scrollIntoViewIfNeeded();
-      await cancel.click();
-      await expect(confirmation).toBeHidden();
+      await expect(page.locator('#games time')).toBeVisible();
+      await expect(page.locator('#games').getByRole('button', { name: /Resetează|Reset/ })).toHaveCount(0);
+      await noPageOverflow(page);
     }
   }
 });
@@ -124,6 +119,7 @@ test('long valid team names fit account, shared progress and public team cards',
     await noPageOverflow(page);
     await page.goto('/');
     await expect(page.locator('h4').filter({ hasText: name })).toHaveCount(1);
+    await expect(page.locator('#games').getByText(name, { exact: true })).toBeVisible();
     await noPageOverflow(page);
     const card = page.locator('h4').filter({ hasText: name }).locator('../..');
     expect(await card.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);

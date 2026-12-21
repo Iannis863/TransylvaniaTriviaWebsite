@@ -2,7 +2,7 @@
 
 ## Language
 
-The public site, weekly games, clues and solve checks use Romanian regardless of browser language, stored preferences or request parameters. The language switch is available only in the signed-in admin panel. Romanian previews use the public layout. English previews stay inside the editor and use the protected admin content endpoint.
+The public site, weekly games, clues and solve checks use Romanian regardless of browser language, stored preferences or request parameters. The language switch is available only in the signed-in admin panel. Romanian previews open the public layout in a separate tab. The URL carries only the selected week index, so the signed-in admin tab keeps its current view. English previews stay inside the editor and use the protected admin content endpoint.
 
 Both languages use existing 40-week rotations. English Wordle has its own word list and dictionary. Cronologie and Conexiuni have stored English sets. Atinge Ținta shares number recipes and translates two fixed hint phrases locally. Ghicește Țara shares country codes and uses map labels for English. A saved override applies only to its week and language. The weekly reset needs no AI service, translation requests or additional editorial work.
 
@@ -12,8 +12,8 @@ The server resolves the published weekly calendar in Europe/Bucharest. In **Sezo
 
 - **Automat** links Tuesday to the cycle ending the next midnight. A replacement Wednesday uses Thursday midnight and shortens the following cycle. The next normal reset is Wednesday.
 - Choose an explicit week in the edition editor for an unusual date within that cycle. Choose **Fără legătură** to detach an edition. Duplicate assignments and out-of-range dates are flagged, with the secret and its notification suppressed until resolved. A cancelled or unpublished edition is excluded. Special events remain separate.
-- Week indices continue from 2 September 2026. Existing storage keys stay fixed even after a date edit, including the original week 13 key `week-2026-12-03`. Changing an edition or its link never migrates puzzle results. The **Jocuri** selector and editor work by index. The preview uses the selected week in the current tab and does not submit starts, solves, resets or clue requests.
-- The server validates solutions against that week’s Romanian content. The puzzle answers are used by the browser for gameplay. This is a casual game, and knowing the answers can still let a player submit valid solves. Only the server supplies the active linked secret after checking all five games. Team members share the existing progress. Solo and guest browsers keep signed receipts locally. Clearing browser data loses that local progress. Reset clears playable results while preserving the collected first solves and existing mail deduplication.
+- Week indices continue from 2 September 2026. Existing storage keys stay fixed even after a date edit, including the original week 13 key `week-2026-12-03`. Changing an edition or its link never migrates puzzle results. The **Jocuri** selector and editor work by index. Previews use the selected week and do not submit starts, solves, resets or clue requests.
+- The server validates solutions against that week’s Romanian content. The puzzle answers are used by the browser for gameplay. This is a casual game, and knowing the answers can still let a player submit valid solves. Only the server supplies the active linked secret after checking all five games. Team members share the existing progress. Solo and guest browsers keep signed receipts locally. Clearing browser data loses that local progress. The public progress card shows the next reset in Bucharest time. The manual replay control is available in previews, where it clears only preview progress.
 
 ## Analytics and privacy
 
