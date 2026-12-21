@@ -1,6 +1,10 @@
 # Leaderboards and weekly game resets — 14 October 2026
 
-The homepage now has a bilingual leaderboard section and navigation link. Visitors can select the overall table, a published season, or an individual played edition. The overall score sums all published edition results across all seasons. Ties share a rank; blank scores indicate absence and zero indicates participation. A linked team's result is highlighted for its members, and the team dashboard displays the same overall total.
+## Standings from Season 1
+
+Clasament and Echipa mea use the same raw season scores and shared ranks. The default is **Total sezon** for the most recently started season. The first published, non-cancelled event in the Bucharest calendar sets the season start. A break does not advance it. The next season starts with empty standings until its first upload. Explicit choices are retained in the page URL. **General · toate sezoanele** sums the published editions across seasons.
+
+All 15 editions count in Season 1. There is no attendance minimum for a points rank. The host checks physical presence at the finale, runs any necessary Duelul Campionilor and awards the entire 1,000 lei to one winner. The website displays points ranks only. Keep weekly tiebreak and duel points out of the results workbook.
 
 ## Local owner testing
 
@@ -13,15 +17,26 @@ Run `npm run dev:local`, then open `http://localhost:3333`. The admin page is `h
 3. Upload an unprotected `.xlsx` workbook (maximum 2 MB). The supplied **Grading Sheet Overall.xlsx** is supported directly: `Numele echipei`, `Ediția 1`, additional edition columns, and `Scor Final`. English headers are also supported. Prefer the `Overall Ranking` worksheet; otherwise one worksheet with the expected first header is required.
 4. Preview the import and inspect team names, edition scores, and totals. Scores support two decimal places. Excel formula cells require saved calculated values. Totals are calculated from edition scores; a discrepancy with Excel's final column is shown before publication.
 5. Select **Publică acest clasament / Publish this leaderboard**.
-6. Review team associations below the published history. New exact name matches (case and whitespace normalized, diacritics preserved) link automatically. Change or remove a link using its registered-team selector. Links remain in place on subsequent uploads. Teams created after an import can be linked here manually.
+6. Check the latest published edition and update date on the public page. Use the association controls below the published history as needed.
 
 Every populated edition column is an authoritative replacement of that edition's results, including its team list. Include all participating teams for those editions. Editions absent from the file remain intact. Entirely blank edition columns are ignored, including blank future columns. Populated results for future or unknown editions are rejected. Repeat uploads update results without adding duplicate points. Other seasons are preserved.
 
-The same registered team may be linked to different spreadsheet names from different editions/seasons. Its results then combine in the overall table. Linking two competing rows from the same edition to the same registered team is rejected. Removing an account/team preserves its historical results and detaches the identity link.
+## Linking a team or confirming a rename
 
-The sample is stored as a regression fixture, not automatically published to production. Upload it through the admin workflow to publish the first results.
+A new Excel name gets its own stable identity. The first import links it to a website team only for one exact match after Unicode normalization, case conversion, trimming and whitespace folding. Digits and diacritics matter. Later imports reuse the same identity, including an explicit unlink. Team membership and captain details do not decide name matches. Only signed-in members of the linked website team see **Echipa ta**.
+
+1. In **Clasament → Asociază echipele din clasament**, choose **Modifică** beside the original Excel name.
+2. Select the verified website team under **Echipe de pe site**. For a rename without a website account, select the current imported name under **Nume din Excel**. For several former names, point each one directly to the same current name.
+3. Review both names and the affected seasons, editions, dates and scores. Select **Confirmă asocierea** or **Anulează**. If the records change before confirmation, review the proposal again.
+4. To detach an old name, select **Fără asociere** and confirm. To restore a previous association, select that target again. The original Excel identity and published score keys are retained.
+
+A team can have only one score per edition, including a score of zero. Conflicting links and imports leave the previous standings in place. Check the named rows and edition against the master workbook before retrying. Changing captain leaves the team ID intact. No link grants account access.
+
+Use the bundled sample only for disposable local tests. Publish results from the master workbook.
 
 ## Persistence and access
+
+Excel-to-Excel aliases use the existing runtime settings key `content:leaderboard-aliases`. Its value maps old imported identity IDs to current ones. No schema migration or backfill is required. Website team associations still use the existing team foreign key.
 
 `schema.sql` and `shared/schema.ts` declare `app_leaderboard_identities` and `app_leaderboard_seasons`. The existing versioned database initializer creates these tables transactionally on startup; no manual production `db:push` is required. Upload publication and manual linking run under the existing database transaction/advisory lock used for team mutations. Scores are stored as integer hundredths to keep sums and ties exact. Only admins can upload, preview, inspect links, or change associations. Public output contains names, optional registered-team IDs, and scores, without email addresses, invite codes, or membership details.
 

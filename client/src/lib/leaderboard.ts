@@ -16,3 +16,10 @@ export function useLeaderboard(enabled = true) {
     staleTime: 30000,
   });
 }
+
+// A spelling match alone is never evidence of a player's membership.
+export function linkedRow(data: PublicLeaderboard | undefined, memberTeamId?: string | null, teamId?: string) {
+  if (!teamId || memberTeamId !== teamId) return;
+  const matches = data?.rows.filter(row => row.teamId === teamId);
+  return matches?.length === 1 ? matches[0].id : undefined;
+}

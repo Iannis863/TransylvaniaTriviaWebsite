@@ -2,14 +2,18 @@ import { calendar, dateYears, seasonYears } from "./calendar.js";
 import express, { type Express, type RequestHandler } from "express";
 import { z } from "zod";
 import { storage } from "./storage.js";
-import { LeaderboardError, parseLeaderboard, planLeaderboardImport, publicLeaderboard, validateLinks } from "./leaderboard.js";
+import { LeaderboardError, parseLeaderboard, planLeaderboardImport, publicLeaderboard, leaderboardSeason, readAliases, reviewLeaderboardLink } from "./leaderboard.js";
 
 export function registerLeaderboardRoutes(app: Express, checkAuth: RequestHandler) {
   app.get("/api/leaderboard", async (_req, res) => {
     try {
-      const [identities, seasons, teams] = await Promise.all([storage.getLeaderboardIdentities(), storage.getLeaderboardSeasons(), storage.getAllTeams()]);
+      const now = new Date();
+      const [identities, seasons, teams, current, aliases] = await Promise.all([
+        storage.getLeaderboardIdentities(), storage.getLeaderboardSeasons(), storage.getAllTeams(),
+        leaderboardSeason(storage, now), readAliases(storage),
+      ]);
       res.set("Cache-Control", "no-store");
-      res.json(publicLeaderboard(identities, seasons, teams));
+      res.json(publicLeaderboard(identities, seasons, teams, now, current, aliases));
     } catch { res.status(500).json({ message: "Clasamentul nu a putut fi încărcat." }); }
   });
   app.get("/api/admin/leaderboard", checkAuth, async (_req, res) => {
@@ -17,7 +21,7 @@ export function registerLeaderboardRoutes(app: Express, checkAuth: RequestHandle
       const [identities, seasons, teams] = await Promise.all([storage.getLeaderboardIdentities(), storage.getLeaderboardSeasons(), storage.getAllTeams()]);
       res.set("Cache-Control", "no-store");
       const schedule = await calendar(storage);
-      res.json({ identities, seasons: seasons.map(({ id, startYear, number, updatedAt, data }) => ({
+      res.json({ identities, aliases: await readAliases(storage), seasons: seasons.map(({ id, startYear, number, updatedAt, data }) => ({
         id, startYear, number, name: data.name, updatedAt, editions: data.editions.map(item => item.number),
         years: schedule.seasons.some(s => s.number === number && s.startYear === startYear)
           ? seasonYears(schedule, number) : dateYears(data.editions.map(ed => new Date(ed.eventDate)), startYear),
@@ -52,18 +56,12 @@ export function registerLeaderboardRoutes(app: Express, checkAuth: RequestHandle
   });
   app.patch("/api/admin/leaderboard/teams/:id", checkAuth, async (req, res) => {
     try {
-      const teamId = z.string().min(1).max(100).nullable().parse(req.body.teamId);
-      const identity = await storage.withTeamMutation(async source => {
-        const [identities, seasons] = await Promise.all([source.getLeaderboardIdentities(), source.getLeaderboardSeasons()]);
-        const identity = identities.find(item => item.id === req.params.id);
-        if (!identity) throw new LeaderboardError("Echipa din clasament nu a fost găsită.");
-        if (teamId && !await source.getTeam(teamId)) throw new LeaderboardError("Echipa înregistrată nu a fost găsită.");
-        identity.teamId = teamId;
-        validateLinks(identities, seasons);
-        await source.saveLeaderboardIdentity(identity);
-        return identity;
-      });
-      res.json(identity);
+      const target = z.string().min(1).max(100).nullable();
+      const { teamId, aliasId } = z.object({ teamId: target, aliasId: target.default(null) }).parse(req.body);
+      const token = req.query.preview === "1" ? undefined : z.string().length(64).parse(req.body.token);
+      const review = await storage.withTeamMutation(source =>
+        reviewLeaderboardLink(source, req.params.id, teamId, aliasId, token));
+      res.set("Cache-Control", "no-store").json(review);
     } catch (error) {
       if (error instanceof LeaderboardError) return void res.status(400).json({ message: error.message });
       if (error instanceof z.ZodError) return void res.status(400).json({ message: "Selectează o echipă validă." });

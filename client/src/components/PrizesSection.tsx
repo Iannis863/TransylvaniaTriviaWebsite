@@ -117,10 +117,10 @@ export default function PrizesSection({ customEvent, editionLabel, eventDate, we
                 <Crown className="w-5 h-5" />
                  {t("Jackpotul sezonului")} </div>
               <p className="text-purple-200 font-light max-w-md mx-auto sm:mx-0">
-                 {t("Marele premiu pentru câștigătorii sezonului, acordat echipei cu cel mai mare punctaj adunat.")} </p>
+                 {t("Jackpotul se acordă integral unei singure echipe, la ultima ediție. Câștigă echipa cu cel mai mare punctaj cumulat dintre cele prezente. La egalitate, decide Duelul Campionilor.")} </p>
             </div>
             <div className="px-8 py-4 rounded-2xl bg-amber-400/10 border border-amber-400/40 text-amber-400 font-heading text-4xl sm:text-5xl shadow-[0_0_25px_rgba(246,184,40,0.3)] drop-shadow-[0_0_10px_rgba(246,184,40,0.8)] flex-shrink-0">
-              1000 LEI
+              1.000 LEI
             </div>
           </div>
         </div>

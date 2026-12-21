@@ -1,4 +1,5 @@
-import { useLeaderboard } from "@/lib/leaderboard";
+import { leaderboardStandings } from "@shared/leaderboard";
+import { linkedRow, useLeaderboard } from "@/lib/leaderboard";
 import { t, locale } from "@/lib/i18n";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/lib/auth-context";
@@ -28,7 +29,10 @@ import {
 export default function TeamDashboard() {
   const { user, team, teamMembers, refreshAuth } = useAuth();
   const leaderboard = useLeaderboard(!!team);
-  const standing = leaderboard.data?.rows.find(row => row.teamId === team?.id);
+  const data = leaderboard.data;
+  const season = data?.seasons.find(item => item.id === data.currentSeasonId);
+  const own = linkedRow(data, user?.teamId, team?.id);
+  const standing = data && season && own ? leaderboardStandings(data, season.id).find(row => row.id === own) : undefined;
   const { toast } = useToast();
   const [copied, setCopied] = useState(false);
   const [isAuthOpen, setIsAuthOpen] = useState(() => !user && !!sessionStorage.getItem("pending_join_code"));
@@ -236,8 +240,8 @@ export default function TeamDashboard() {
                 <div>
                   <div className="text-[10px] text-purple-300 uppercase tracking-wider font-bold">{t("Punctajul echipei")}</div>
                   <div className="text-base font-bold text-emerald-300 mt-0.5 font-mono">
-                    {standing ? (standing.total / 100).toLocaleString(locale(), { maximumFractionDigits: 2 }) : "—"}  {t("Puncte")} </div>
-                  <a href="/#leaderboard" className="text-xs text-purple-300 font-medium underline underline-offset-2">{t("General · toate sezoanele")}</a>
+                    {standing ? (standing.visibleTotal / 100).toLocaleString(locale(), { maximumFractionDigits: 2 }) : "—"}  {t("Puncte")} </div>
+                  <a href="/#leaderboard" className="text-xs text-purple-300 font-medium underline underline-offset-2">{season ? t("Sezonul") + " " + season.number : t("Clasament")}{standing && " · " + t("Loc") + " " + standing.rank}</a>
                 </div>
               </div>
 

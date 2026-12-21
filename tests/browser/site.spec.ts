@@ -354,7 +354,11 @@ test('leaderboard Excel preview, weekly updates, manual links, filters, ties, an
   await expect(page.getByRole('heading', { name: 'Previzualizare: 7 echipe · ediții 1', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Publică acest clasament', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Clasament publicat:' })).toBeVisible();
+  await page.getByRole('button', { name: 'Modifică asocierea pentru Ciorbă cu Crutoane' }).click();
   await page.getByLabel('Ciorbă cu Crutoane', { exact: true }).selectOption(team.id);
+  await expect(page.getByText(/Rezultate afectate · [1-9]/)).toBeVisible();
+  await expect(page.getByRole('listitem').filter({hasText:'Ciorbă cu Crutoane → ' + registeredName}).filter({hasText:'64,25'})).toBeVisible();
+  await page.getByRole('button', { name: 'Confirmă asocierea' }).click();
   await expect(page.getByText('Asociere salvată.', { exact: true })).toBeVisible();
   await page.getByLabel('Fișier Excel (.xlsx, maximum 2 MB)', { exact: true }).setInputFiles({ name: 'weekly-update.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: await makeWorkbook() });
   await page.getByRole('button', { name: 'Previzualizează importul', exact: true }).click();
