@@ -76,7 +76,8 @@ test("venue presets, artwork, bilingual copy and prizes publish independently an
   const insomnia = new URL((await venueLink.getAttribute("href"))!);
   expect(insomnia.searchParams.get("query")).toBe("Insomnia Cafe & Bistro, Str. Universității nr. 2, Cluj-Napoca, Romania");
   await expect(home.locator("#hero a[href*=maps]")).toHaveAttribute("href",insomnia.href);
-  await expect(home.locator("#prizes")).not.toContainText("Terasă închisă și încălzită");
+  await expect(home.locator("#prizes")).not.toContainText("Pe terasa de sus sau de jos. Ambele sunt încălzite.");
+  await expect(home.locator("#prizes")).toContainText("Jackpotul se acordă integral unei singure echipe");
   await venue.getByRole("button", { name: "Configurația anterioară" }).click();
   await venue.getByRole("button", { name: "Activează" }).click();
   await expect(venue).toContainText("Pe site");
@@ -113,7 +114,7 @@ test("venue presets, artwork, bilingual copy and prizes publish independently an
   await expect(home.locator('link[rel="preload"][as="image"]')).toHaveAttribute("href", await home.locator("#hero img").first().getAttribute("src") as string);
   await expect(home.locator("#hero")).not.toContainText("împreună");
   await expect(home.locator("#prizes")).toContainText("Premiul nou");
-  await expect(home.locator("#prizes")).toContainText("Terasă închisă și încălzită");
+  await expect(home.locator("#prizes")).toContainText("Pe terasa de sus sau de jos. Ambele sunt încălzite.");
   await expect(venueLink).toHaveAttribute("href",/CinCin/);
   await expect(home.locator("#prizes")).toContainText("Descriere din configurația activă.");
   const customPhoto = home.getByRole("img",{name:"Surpriză de la organizatori"});
@@ -188,8 +189,9 @@ test("weekly venue links, opening time, neutral prize and rules follow the selec
   const url = new URL((await address.getAttribute("href"))!);
   expect(url.searchParams.get("query")).toBe("CinCin, Str. Observatorului 32-34, Cluj-Napoca, Romania");
   await expect(action).toHaveAttribute("href",url.href);
-  await expect(prizes.getByText("Terasă închisă și încălzită")).toHaveCount(1);
-  await expect(hero).not.toContainText("Terasă");
+  await expect(prizes.getByText("Pe terasa de sus sau de jos. Ambele sunt încălzite.")).toHaveCount(1);
+  await expect(hero).not.toContainText("Ambele sunt încălzite");
+  await expect(prizes).toContainText("Dintre echipele prezente la ultima ediție, cea cu cele mai multe puncte din sezon pleacă acasă cu jackpotul. În caz de egalitate, Duelul Campionilor decide echipa câștigătoare.");
   await expect(hero).toContainText("20:00");
   await expect(prizes).toContainText("Sosirea echipelor la 19:45");
   await expect(prizes.locator("h3").nth(1)).toHaveText("Bere pentru echipă");

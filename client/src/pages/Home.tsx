@@ -176,6 +176,15 @@ export default function Home() {
     }
   };
 
+  const navigateToRegistration = () => {
+    handleNavigate("registration");
+    const target = document.getElementById("registration");
+    if (target) {
+      target.tabIndex = -1;
+      target.focus({ preventScroll: true });
+    }
+  };
+
   const displayDate = scheduleState?.eventDate.toLocaleDateString(locale(), { timeZone: "Europe/Bucharest", weekday: "long", day: "numeric", month: "long", year: "numeric" });
   const shortDate = scheduleState?.eventDate.toLocaleDateString(locale(), { timeZone: "Europe/Bucharest", weekday: "long", day: "numeric", month: "long" }) ?? "";
   const editionLabel = scheduleState ? displayDate + ", " + scheduleState.formattedTime : t("Se încarcă…");
@@ -197,7 +206,7 @@ export default function Home() {
         {/* 1. Hero Section */}
         <div id="hero">
           {scheduleState ? <HeroSection website={website} scheduleState={scheduleState}
-            onRegisterClick={() => handleNavigate("registration")}
+            onRegisterClick={navigateToRegistration}
             waitlistOnly={isWaitlistOnly}
             registeredCount={registeredTeams.length}
             maxTeams={scheduleState.currentEdition.maxTeams}
@@ -247,7 +256,9 @@ export default function Home() {
         <Suspense fallback={<div id="prizes" className={inactiveSite ? "" : "min-h-[700px]"} />}>
           {scheduleState ? <PrizesSection website={website} eventDate={scheduleState.eventDate} editionLabel={editionLabel} /> : <div id="prizes" className={inactiveSite ? "" : "min-h-[700px]"} />}
         </Suspense>
-        <Suspense fallback={<div id="rulebook" className="min-h-[700px]" />}> <RulebookSection /></Suspense>
+        <Suspense fallback={<div id="rulebook" className="min-h-[700px]" />}>
+          <RulebookSection eventDate={scheduleState?.eventDate} waitlistOnly={isWaitlistOnly} onRegisterClick={navigateToRegistration} />
+        </Suspense>
 
       </main>
 

@@ -101,7 +101,7 @@ export default function WordleGame({ weeklyData, onStart, onSolve, isAlreadySolv
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing || gameWon) return;
       const target = e.target instanceof HTMLElement ? e.target : null;
       if (target?.isContentEditable || target?.closest("input, textarea, select, [role='dialog'], [role='alertdialog']")) return;
-      if (target?.closest("button, a, [role='button'], [role='tab']") && !target.closest("[data-wordle-keyboard]")) return;
+      if (target?.closest("button, a, summary, [role='button'], [role='tab']") && !target.closest("[data-wordle-keyboard]")) return;
 
       let char: string;
       if (e.key === "Enter") char = "ENTER";

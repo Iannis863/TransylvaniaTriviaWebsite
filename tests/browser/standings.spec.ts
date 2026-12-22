@@ -61,10 +61,12 @@ test("season totals fit phones and expand by keyboard, with dates, absences and 
   await expect.poll(()=>rules.evaluate(el=>Math.abs(el.getBoundingClientRect().top-100))).toBeLessThan(2);
   for (const text of ["toate cele 15 ediții","fără un număr minim","peste toate echipele absente","toate cele cinci întrebări","990 și 1.010","doar ele continuă","nu modifică totalurile","Jackpotul nu se împarte"]) await expect(rules).toContainText(text);
   await expect(page.locator("#prizes")).toContainText("1.000 LEI");
-  await expect(page.locator("#prizes")).toContainText("dintre cele prezente");
+  await expect(page.locator("#prizes")).toContainText("Dintre echipele prezente la ultima ediție");
   const weekly = page.locator("details").filter({hasText:"Punctaj și departajare"});
   await weekly.locator("summary").click();
-  await expect(weekly).toContainText("o singură întrebare de estimare numerică");
+  await expect(weekly).toContainText("printr-o întrebare de estimare numerică");
+  await expect(weekly).toContainText("doar ele continuă cu câte o întrebare suplimentară");
+  await expect(weekly).toContainText("Punctajele ediției rămân neschimbate.");
   await expect(weekly).not.toContainText("Duelul");
 });
 

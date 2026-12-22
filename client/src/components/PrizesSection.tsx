@@ -121,7 +121,9 @@ export default function PrizesSection({ customEvent, editionLabel, eventDate, we
                 <Crown className="w-5 h-5" />
                  {t("Jackpotul sezonului")} </div>
               <p className="text-purple-200 font-light max-w-md mx-auto sm:mx-0">
-                 {t("Jackpotul se acordă integral unei singure echipe, la ultima ediție. Câștigă echipa cu cel mai mare punctaj cumulat dintre cele prezente. La egalitate, decide Duelul Campionilor.")} </p>
+                 {isCinCin
+                   ? t("Dintre echipele prezente la ultima ediție, cea cu cele mai multe puncte din sezon pleacă acasă cu jackpotul. În caz de egalitate, Duelul Campionilor decide echipa câștigătoare.")
+                   : t("Jackpotul se acordă integral unei singure echipe, la ultima ediție. Câștigă echipa cu cel mai mare punctaj cumulat dintre cele prezente. La egalitate, decide Duelul Campionilor.")} </p>
             </div>
             <div className="px-8 py-4 rounded-2xl bg-amber-400/10 border border-amber-400/40 text-amber-400 font-heading text-4xl sm:text-5xl shadow-[0_0_25px_rgba(246,184,40,0.3)] drop-shadow-[0_0_10px_rgba(246,184,40,0.8)] flex-shrink-0">
               1.000 LEI
@@ -143,7 +145,7 @@ export default function PrizesSection({ customEvent, editionLabel, eventDate, we
               <p className="text-xs sm:text-sm text-purple-300/80 max-w-lg leading-relaxed font-light mx-auto md:mx-0">
                 {venue.address}
               </p>
-              {isCinCin && <p className="text-xs text-purple-300/80">{t("Terasă închisă și încălzită")}</p>}
+              {isCinCin && <p className="text-xs text-purple-300/80">{t("Pe terasa de sus sau de jos. Ambele sunt încălzite.")}</p>}
               {mapUrl && <a className="inline-flex items-center gap-1.5 rounded-sm text-sm text-amber-300 underline underline-offset-4 hover:text-amber-200 focus-visible:outline-2 focus-visible:outline-amber-300"
                 href={mapUrl} target="_blank" rel="noopener noreferrer">
                 {t("Deschide în Google Maps")} <ExternalLink aria-hidden="true" className="size-3.5" />
