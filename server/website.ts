@@ -1,7 +1,7 @@
 import type { Express, RequestHandler } from "express";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { defaultWebsite, type Library, type Preset, type Website } from "../shared/website.js";
+import { defaultWebsite, prizeGiftIcon, type Library, type Preset, type Website } from "../shared/website.js";
 import { storage, type IStorage } from "./storage.js";
 import { validateCustomEventLogoData, CustomEventLogoError } from "./custom-event-logo.js";
 
@@ -63,7 +63,7 @@ export function registerWebsite(app: Express, checkAuth: RequestHandler) {
         const old = images(data);
         const uploads = new Map<string, string>();
         function prepare(value: string) {
-          if (old.has(value)) return value;
+          if (value !== prizeGiftIcon && old.has(value)) return value;
           const png = validateCustomEventLogoData(value);
           const id = randomUUID();
           uploads.set(id, png.slice(png.indexOf(",") + 1));
@@ -74,7 +74,10 @@ export function registerWebsite(app: Express, checkAuth: RequestHandler) {
           const index = data.presets.findIndex(p => p.id === preset.id);
           if (input.preset.id && data.presets[index]?.section !== preset.section) throw new RangeError("Configurație invalidă.");
           if (preset.section === "logo") preset.value = prepare(preset.value);
-          if (preset.section === "prizes") for (const prize of preset.value) prize.image = prepare(prize.image);
+          if (preset.section === "prizes") for (const [placeIndex, prize] of preset.value.entries()) {
+            if (placeIndex === 1 && prize.image === prizeGiftIcon) continue;
+            prize.image = prepare(prize.image);
+          }
           if (index < 0) data.presets.push(preset);
           else data.presets[index] = preset;
         } else {

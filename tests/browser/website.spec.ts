@@ -71,6 +71,12 @@ test("venue presets, artwork, bilingual copy and prizes publish independently an
   await expect(home.locator("h1")).toHaveText(/INSOMNIA/i);
   await expect(home.locator("#hero")).toContainText("Insomnia");
   await expect(home.locator("footer")).toContainText("Universității");
+  const venueLink = home.locator("#prizes").getByRole("link",{name:"Deschide în Google Maps"});
+  await expect(venueLink).toBeVisible();
+  const insomnia = new URL((await venueLink.getAttribute("href"))!);
+  expect(insomnia.searchParams.get("query")).toBe("Insomnia Cafe & Bistro, Str. Universității nr. 2, Cluj-Napoca, Romania");
+  await expect(home.locator("#hero a[href*=maps]")).toHaveAttribute("href",insomnia.href);
+  await expect(home.locator("#prizes")).not.toContainText("Terasă închisă și încălzită");
   await venue.getByRole("button", { name: "Configurația anterioară" }).click();
   await venue.getByRole("button", { name: "Activează" }).click();
   await expect(venue).toContainText("Pe site");
@@ -85,7 +91,12 @@ test("venue presets, artwork, bilingual copy and prizes publish independently an
       await dialog.locator("[name=texten]").fill(section === "Titlu" ? "TONIGHT AT {location}" : "Play **together**");
     } else {
       await dialog.locator("input[type=file]").first().setInputFiles("tests/fixtures/custom-event-partner.png");
-      if (section === "Premii") await dialog.locator("[name=title0ro]").fill("Premiul nou");
+      if (section === "Premii") {
+        await dialog.locator("[name=title0ro]").fill("Premiul nou");
+        await dialog.locator("[name=title1ro]").fill("Surpriză de la organizatori");
+        await dialog.locator("[name=description1ro]").fill("Descriere din configurația activă.");
+        await dialog.locator("[name=image1]").setInputFiles("tests/fixtures/custom-event-partner.png");
+      }
     }
     await button("Salvează configurația").click();
     await expect(dialog).toBeHidden();
@@ -102,6 +113,21 @@ test("venue presets, artwork, bilingual copy and prizes publish independently an
   await expect(home.locator('link[rel="preload"][as="image"]')).toHaveAttribute("href", await home.locator("#hero img").first().getAttribute("src") as string);
   await expect(home.locator("#hero")).not.toContainText("împreună");
   await expect(home.locator("#prizes")).toContainText("Premiul nou");
+  await expect(home.locator("#prizes")).toContainText("Terasă închisă și încălzită");
+  await expect(venueLink).toHaveAttribute("href",/CinCin/);
+  await expect(home.locator("#prizes")).toContainText("Descriere din configurația activă.");
+  const customPhoto = home.getByRole("img",{name:"Surpriză de la organizatori"});
+  await expect(customPhoto).toHaveAttribute("src",/^\/api\/website\/images\//);
+  await customPhoto.scrollIntoViewIfNeeded();
+  await expect.poll(()=>customPhoto.evaluate(node=>(node as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  await region("Premii").getByRole("button",{name:"Editează"}).click();
+  await dialog.getByLabel("Folosește pictograma cadou").check();
+  await button("Salvează pe site").click();
+  await expect(dialog).toBeHidden();
+  await home.reload();
+  await expect(home.locator("#prizes h3").nth(1)).toHaveText("Surpriză de la organizatori");
+  await expect(customPhoto).toHaveCount(0);
+  await expect(home.locator("#prizes .lucide-gift")).toBeVisible();
   for (const selector of ["#hero img", "header img", "footer img", "#prizes img"]) {
     const image = home.locator(selector).first();
     await expect(image).toHaveAttribute("src", /^\/api\/website\/images\//);
@@ -141,4 +167,69 @@ test("venue presets, artwork, bilingual copy and prizes publish independently an
     await row.getByRole("button", { name: "Șterge", exact: true }).click();
     await expect(row).toContainText("1 / 1");
   }
+});
+
+test("weekly venue links, opening time, neutral prize and rules follow the selected configuration", async ({ page, context, isMobile }) => {
+  let late = false;
+  await page.route("**/api/schedule/current", async route => {
+    const data = await (await route.fetch()).json();
+    data.eventDate = late ? "2027-01-05T18:30:00Z" : "2027-01-05T18:00:00Z";
+    data.formattedTime = late ? "20:30" : "20:00";
+    await route.fulfill({ json: data });
+  });
+  // Verify the exact external navigation without sending traffic to Google.
+  await context.route("https://www.google.com/maps/**", route => route.fulfill({body:"Maps",contentType:"text/plain"}));
+  await page.goto("/");
+  const hero = page.locator("#hero"), prizes = page.locator("#prizes");
+  const address = hero.getByRole("link",{name:/Observatorului/});
+  const action = prizes.getByRole("link",{name:"Deschide în Google Maps"});
+  await expect(address).toBeVisible();
+  await expect(action).toBeVisible();
+  const url = new URL((await address.getAttribute("href"))!);
+  expect(url.searchParams.get("query")).toBe("CinCin, Str. Observatorului 32-34, Cluj-Napoca, Romania");
+  await expect(action).toHaveAttribute("href",url.href);
+  await expect(prizes.getByText("Terasă închisă și încălzită")).toHaveCount(1);
+  await expect(hero).not.toContainText("Terasă");
+  await expect(hero).toContainText("20:00");
+  await expect(prizes).toContainText("Sosirea echipelor la 19:45");
+  await expect(prizes.locator("h3").nth(1)).toHaveText("Bere pentru echipă");
+  await expect(prizes).toContainText("Echipa de pe locul al doilea primește bere din partea casei.");
+  await expect(prizes.locator(".lucide-gift")).toBeVisible();
+  await expect(prizes.locator("img")).toHaveCount(2);
+  await expect(prizes).not.toContainText(/draft|găleată/i);
+  await page.evaluate(()=>document.fonts.ready);
+  for (const width of isMobile ? [320,390,430] : [1440]) {
+    await page.setViewportSize({width,height:860});
+    const heights = await address.evaluate(link => {
+      const current = link.closest(".hero-layout") as HTMLElement;
+      const before = current.offsetHeight;
+      const text = document.createTextNode(link.textContent!);
+      link.replaceWith(text);
+      const plain = current.offsetHeight;
+      text.replaceWith(link);
+      return [before,plain];
+    });
+    expect(heights[0]).toBe(heights[1]);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth+1)).toBe(true);
+    await prizes.screenshot({path:"/private/tmp/tt-prizes-"+width+".png"});
+  }
+  for(const link of [address,action]) {
+    const opened = page.waitForEvent("popup");
+    if (link === address) await link.press("Enter");
+    else await link.click();
+    const tab = await opened;
+    await expect(tab).toHaveURL(url.href);
+    expect(await tab.evaluate(()=>window.opener === null)).toBe(true);
+    await tab.close();
+  }
+  const rules = page.locator("#rulebook details").filter({has:page.locator("summary",{hasText:/^Premii$/})});
+  await rules.locator("summary").click();
+  await expect(rules).not.toContainText(/alcool|găleată|limonad|schimb/i);
+  await rules.getByRole("link",{name:"Premii & Locație"}).click();
+  await expect(page).toHaveURL(/#prizes$/);
+  late = true;
+  await page.reload();
+  await expect(hero).toContainText("20:30");
+  await expect(prizes).toContainText("Sosirea echipelor la 20:15");
+  await expect(prizes).toContainText("20:30");
 });

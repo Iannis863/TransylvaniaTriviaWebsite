@@ -6,10 +6,34 @@ import { readFile } from "node:fs/promises";
 import { registerRoutes } from "./routes.js";
 import { setupSecurity, hashPassword } from "./security.js";
 import { setupRequestBodyParsers } from "./request-body.js";
-import { storage } from "./storage.js";
+import { MemStorage, storage } from "./storage.js";
 import { NotificationService } from "./notifications.js";
-import { defaultWebsite, displayVenue, renderCopy, type Library } from "../shared/website.js";
+import { publishedSite } from "./website.js";
+import { defaultWebsite, displayVenue, renderCopy, prizeGiftIcon, venueMapUrl, type Library } from "../shared/website.js";
 import { buildEventEmail } from "./email.js";
+
+test("venue searches keep Romanian addresses and special characters in one safe query", () => {
+  const url = new URL(venueMapUrl(defaultWebsite.venue)!);
+  assert.equal(url.origin + url.pathname, "https://www.google.com/maps/search/");
+  assert.deepEqual([...url.searchParams], [["api","1"],["query","CinCin, Str. Observatorului 32-34, Cluj-Napoca, Romania"]]);
+  const venue = {name:"Café A & B",short:"Café",address:"Str. Școlii 5 #2, Sibiu, România"};
+  assert.equal(new URL(venueMapUrl(venue)!).searchParams.get("query"),venue.name + ", " + venue.address);
+  assert.equal(venueMapUrl({...venue, address:" "}),null);
+  assert.equal(venueMapUrl({...venue, name:" "}),null);
+});
+
+test("saved prize presets take precedence over the neutral fallback without changing history", async () => {
+  const source = new MemStorage();
+  const fallback = await publishedSite(source);
+  assert.equal(fallback.prizes[1].image,prizeGiftIcon);
+  assert.equal(fallback.prizes[1].title.ro,"Bere pentru echipă");
+  const saved = structuredClone(fallback);
+  saved.prizes[1].title.ro = "Premiu istoric";
+  saved.prizes[1].image = "/prize_beer.webp";
+  await source.writeContent("website",saved);
+  assert.deepEqual(await publishedSite(source),saved);
+  assert.equal(defaultWebsite.prizes[1].image,prizeGiftIcon);
+});
 
 test("CinCin keeps its brand spelling in sentences and follows all-caps headings", () => {
   const saved = { ...defaultWebsite.venue, name: "CINCIN", short: "CINCIN" };

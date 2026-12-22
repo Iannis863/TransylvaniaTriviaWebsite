@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
-import { Check, ChevronLeft, ChevronRight, LockKeyhole, Plus, Trash2 } from "lucide-react";
+import { Gift, Check, ChevronLeft, ChevronRight, LockKeyhole, Plus, Trash2 } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { t, useLanguage } from "@/lib/i18n";
-import { displayVenue, renderCopy, type Bilingual, type Library, type Preset, type Section, type Venue } from "@shared/website";
+import { displayVenue, prizeGiftIcon, renderCopy, type Bilingual, type Library, type Preset, type Section, type Venue } from "@shared/website";
 import { prepareCustomEventLogo } from "@/lib/custom-event-logo";
 
 type Api = (method: string, url: string, body?: unknown) => Promise<Library>;
@@ -26,7 +26,12 @@ function Preview({ item, venue }: { item: Preset; venue: Venue }) {
     case "title": return <p className="font-heading text-2xl tracking-wide text-gold-gradient">{renderCopy(item.value, venue, language)}</p>;
     case "subtitle": return <p>{renderCopy(item.value, venue, language).split(/(\*\*.+?\*\*)/g).map((text, i) => i % 2 ? <strong key={i}>{text.slice(2, -2)}</strong> : text)}</p>;
     case "prizes": return <div className="grid w-full grid-cols-3 gap-2">{item.value.map((prize, i) =>
-      <div key={i} className="min-w-0 text-xs"><img src={prize.image} className="mx-auto mb-2 size-20 object-contain" loading="lazy" alt="" />{renderCopy(prize.title, venue, language)}</div>)}</div>;
+      <div key={i} className="min-w-0 text-xs">
+        {prize.image === prizeGiftIcon
+          ? <Gift aria-hidden className="mx-auto mb-2 size-20 p-2 text-gray-200" />
+          : <img src={prize.image} className="mx-auto mb-2 size-20 object-contain" loading="lazy" alt="" />}
+        {renderCopy(prize.title, venue, language)}
+      </div>)}</div>;
   }
 }
 
@@ -50,18 +55,28 @@ async function prepare(file: File, logo: boolean) {
   } finally { source.close(); }
 }
 
-function Picture({ name, src, required }: { name: string; src: string; required?: boolean }) {
+function Picture({ name, src, required, allowGift }: { name: string; src: string; required?: boolean; allowGift?: boolean }) {
   const [preview, setPreview] = useState("");
+  const [useIcon, setUseIcon] = useState(false);
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
-  return <label className="block min-w-0">{t("Imagine")}
-    <span className="flex items-center gap-3">
-      {(preview || src) && <img className="size-16 object-contain" alt="" src={preview || src} />}
-      <input className={field} type="file" name={name} required={required} accept="image/png,image/jpeg,image/webp" onChange={event => {
-        const file = event.target.files?.[0];
-        setPreview(file ? URL.createObjectURL(file) : "");
-      }} />
-    </span>
-  </label>;
+  const image = useIcon ? prizeGiftIcon : preview || src;
+  return <div className="min-w-0">
+    <label className="block min-w-0">{t("Imagine")}
+      <span className="flex items-center gap-3">
+        {image === prizeGiftIcon
+          ? <Gift aria-hidden className="size-16 shrink-0 p-2 text-gray-200" />
+          : image && <img className="size-16 object-contain" alt="" src={image} />}
+        <input className={field} type="file" name={name} required={required} disabled={useIcon} accept="image/png,image/jpeg,image/webp" onChange={event => {
+          const file = event.target.files?.[0];
+          setPreview(file ? URL.createObjectURL(file) : "");
+        }} />
+      </span>
+    </label>
+    {allowGift && src !== prizeGiftIcon && <label className="mt-2 flex items-center gap-2 text-xs">
+      <input type="checkbox" name="useGiftIcon" checked={useIcon} onChange={event => setUseIcon(event.target.checked)} />
+      {t("Folosește pictograma cadou")}
+    </label>}
+  </div>;
 }
 
 function CopyFields({ label, prefix, value, max }: { label: string; prefix: string; value: Bilingual; max: number }) {
@@ -94,7 +109,7 @@ function Editor({ item, create, active, save, close }: {
       else if (item.section === "prizes") {
         const prizes = [];
         for (const [i, prize] of item.value.entries()) prizes.push({
-          image: await picture("image" + i, prize.image), title: copy("title" + i), description: copy("description" + i),
+          image: i === 1 && form.has("useGiftIcon") ? prizeGiftIcon : await picture("image" + i, prize.image), title: copy("title" + i), description: copy("description" + i),
         });
         value = prizes;
       } else value = copy("text");
@@ -120,7 +135,7 @@ function Editor({ item, create, active, save, close }: {
         {(item.section === "title" || item.section === "subtitle") && <CopyFields label={t(sections[item.section])} prefix="text" value={item.value} max={item.section === "title" ? 100 : 320} />}
         {item.section === "prizes" && item.value.map((prize, i) => <fieldset className="min-w-0 space-y-3 border-t border-purple-800 pt-2" key={i}>
           <legend className="pr-3 font-semibold text-amber-300">{t("Locul {0}", [i + 1])}</legend>
-          <Picture src={prize.image} name={"image" + i} />
+          <Picture src={prize.image} name={"image" + i} allowGift={i === 1} />
           <CopyFields label={t("Premiu")} prefix={"title" + i} value={prize.title} max={120} />
           <CopyFields label={t("Descriere")} prefix={"description" + i} value={prize.description} max={600} />
         </fieldset>)}

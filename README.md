@@ -55,6 +55,14 @@ In **Website**, swipe or use the arrows to preview venue, logo, title, subtitle 
 
 The default location is CinCin, Str. Observatorului 32–34, Cluj-Napoca. Use `{location}` in custom text to follow the selected short name. The venue also supplies booking messages, the official address, footer and newly queued weekly event emails. Special events keep their own venue. The subtitle accepts `**bold**`. English fields fall back to Romanian when empty.
 
+The hero address and the venue card open the same Google Maps search for the selected venue and full address. Check the destination after changing venue. The heated terrace note applies only to CinCin. Venue and prize presets are independent.
+
+#### Updating the weekly second prize
+
+Saved prize settings take precedence over the code defaults. To keep the previous configuration, select **Website → Premii**, find the preset marked **Pe site** and choose **Adaugă**. Give the copy a new name. Under **Locul 2**, set **Premiu · RO** to “Bere pentru echipă” and **Descriere · RO** to “Echipa de pe locul al doilea primește bere din partea casei.” Clear obsolete English text to use the Romanian fallback. Leave the other places unchanged.
+
+If a bucket photo is present, choose **Folosește pictograma cadou**. If the gift is already displayed, leave **Imagine** empty. Choose **Salvează configurația**, review the copy and choose **Activează** when ready. To replace the icon later, use **Editează → Locul 2 → Imagine** and select a PNG, JPEG or WebP up to 20 MB. **Salvează pe site** updates the active preset immediately.
+
 The homepage requests the schedule and active settings as soon as the HTML loads. A small static logo remains available while that request is pending. A fresh visit retries the schedule, game data and leaderboard once if they fail. The registration form waits for the current edition and capacity. The server stores the library and processed images separately in runtime settings. PNG, JPEG and WebP uploads are resized in the admin browser and validated as PNG on the server. In-memory previews lose changes on restart. Restart the development server after backend edits so the API matches the browser code.
 
 ### Weekly events, bookings, and teams

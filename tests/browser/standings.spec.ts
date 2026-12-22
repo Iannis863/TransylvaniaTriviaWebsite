@@ -78,6 +78,19 @@ test("verified team shares the current score with Echipa mea, explicit filters s
   const season = board.locator("#leaderboard-season");
   const edition = board.locator("#leaderboard-edition");
   await expect(mine.locator("td").last()).toHaveText("56,25");
+  await edition.selectOption("1");
+  const originalViewport = page.viewportSize()!;
+  for (const width of [320,390,430,1440]) {
+    await page.setViewportSize({width,height:850});
+    await expect(board.getByRole("columnheader")).toHaveText(["Loc","Echipă","Punctaj"]);
+    await expect(edition.locator("option:checked")).toHaveText(/Ediția 1 · 6 oct.*2026/);
+    await expect(board.getByText(/Ultima ediție publicată/)).toHaveCount(0);
+    await expect(mine.locator("td")).toHaveText(["1","56,25"]);
+    await expect(mine.getByRole("rowheader")).toContainText("Echipa ta");
+    expect(await board.getByRole("region").evaluate(el=>el.scrollWidth <= el.clientWidth+1)).toBe(true);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth+1)).toBe(true);
+  }
+  await page.setViewportSize(originalViewport);
   await edition.selectOption("9");
   await page.reload();
   await expect(edition).toHaveValue("9");
@@ -89,6 +102,8 @@ test("verified team shares the current score with Echipa mea, explicit filters s
   await page.reload();
   await expect(season).toHaveValue("all");
   await expect(mine.locator("td").last()).toHaveText("151,25");
+  await expect(board.getByRole("columnheader").last()).toHaveText("Total");
+  await expect(board.getByRole("columnheader")).toHaveCount(5);
   await page.goto("/echipa");
   await expect(page.locator("#team")).toContainText("56,25 Puncte");
   data.rows[0].teamId = null;

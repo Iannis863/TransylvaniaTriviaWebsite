@@ -194,12 +194,7 @@ export default function RulebookSection() {
                 <p>{t("După cele cinci întrebări, câștigă echipa cu cele mai multe puncte în duel. Dacă mai multe echipe împart primul loc în duel, doar acestea continuă cu întrebări numerice suplimentare, câte una pe rând, în aceleași condiții. La fiecare întrebare, dacă o singură echipă este cea mai aproape, câștigă imediat. Dacă mai multe echipe sunt la egalitate pentru cea mai bună estimare, fiecare primește câte un punct și doar ele continuă. Departajarea se repetă până când rămâne o singură câștigătoare.")}</p>
                 <p>{t("O echipă absentă pierde prin neprezentare și primește zero puncte în duel. Duelul nu se reprogramează. Punctele din duel nu modifică totalurile sezonului. Jackpotul nu se împarte.")}</p>
               </li>],
-              [t("Premii"), <>
-                <li><strong className="text-amber-400">{t("Locul 1:")}</strong>  {t("O sticlă de vin. Opțiunea fără alcool: limonade.")} <em>{t("Atenție!")}</em>  {t("Dacă unii membri optează pentru limonadă, restul membrilor (care preferă varianta cu alcool) vor primi câte un pahar de vin în loc de sticla întreagă.")}</li>
-                <li><strong className="text-amber-400">{t("Locul 2:")}</strong>  {t("O găleată de beri. Opțiunea fără alcool: beri fără alcool.")}</li>
-                <li><strong className="text-amber-400">{t("Locul 3:")}</strong>  {t("Shoturi. Opțiunea fără alcool: shoturi fără alcool sau pahare de suc.")}</li>
-                <li><strong className="text-purple-100">{t("Detalii Premii:")}</strong>  {t("Echipele mai bine clasate pot alege premiile fără alcool oferite pentru locurile inferioare (de exemplu, echipa de pe locul 1 poate alege sucul oferit pentru locul 3). Echipele pot oricând să schimbe premiile între ele, de comun acord!")}</li>
-              </>],
+              [t("Premii"), <li>{t("Premiile ediției sunt prezentate în secțiunea")} <a href="#prizes" className="text-amber-300 underline underline-offset-4">{t("Premii & Locație")}</a>.</li>],
             ].map(([title, body]) => (
               <details key={String(title)} id={title === t("Clasamentul sezonului") ? "season-rules" : undefined} className="group scroll-mt-[100px]">
                 <summary className="flex cursor-pointer items-center justify-between gap-3 py-5 font-heading text-lg tracking-wide text-purple-100 hover:text-amber-300 [&::-webkit-details-marker]:hidden">

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import SiteLogo from "./SiteLogo";
-import { defaultWebsite, renderCopy, type Website } from "@shared/website";
+import { defaultWebsite, renderCopy, venueMapUrl, type Website } from "@shared/website";
 import { t, locale, useLanguage } from "@/lib/i18n";
 import { useState } from "react";
 import { useNow } from "@/hooks/use-now";
@@ -23,6 +23,7 @@ interface HeroSectionProps {
 export default function HeroSection({ website, scheduleState, onRegisterClick, waitlistOnly, registeredCount, maxTeams }: HeroSectionProps) {
   const language = useLanguage();
   const { venue } = website;
+  const mapUrl = venueMapUrl(venue);
   const [isCalendarOpen, setIsCalendarOpen] = useState(false);
   const [selectedSeasonTab, setSelectedSeasonTab] = useState(scheduleState.seasonNumber);
   const now = useNow();
@@ -118,7 +119,11 @@ export default function HeroSection({ website, scheduleState, onRegisterClick, w
                 <div className="min-w-0 break-words">
                   <div className="text-[10px] text-purple-300/70 font-bold uppercase tracking-wider">{t("Locație")}</div>
                   <div className="text-sm font-bold text-white mt-0.5">{venue.name}</div>
-                  <div className="text-xs text-balance text-purple-300/80">{venue.address}</div>
+                  <div className="text-xs text-balance text-purple-300/80">
+                    {mapUrl ? <a href={mapUrl} target="_blank" rel="noopener noreferrer"
+                      aria-label={venue.address + " · " + t("Deschide în Google Maps")}
+                      className="rounded-sm underline decoration-purple-400/50 underline-offset-2 hover:text-amber-300 focus-visible:outline-2 focus-visible:outline-amber-300">{venue.address}</a> : venue.address}
+                  </div>
                 </div>
               </div>
 

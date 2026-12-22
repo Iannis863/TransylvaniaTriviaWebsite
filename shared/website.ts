@@ -12,6 +12,17 @@ export type Section = keyof Website;
 export type Preset = { [K in Section]: { id: string; label: string; section: K; value: Website[K] } }[Section];
 export interface Library { presets: Preset[]; selected: Record<Section, string>; revision: number }
 
+export const prizeGiftIcon = "icon:gift";
+
+export function venueMapUrl(venue: Venue) {
+  const name = venue.name.trim();
+  const address = venue.address.trim().replace(/(\d)–(?=\d)/g, "$1-");
+  if (!name || !address) return null;
+  const country = /Cluj-Napoca$/i.test(address) ? ", Romania" : "";
+  const params = new URLSearchParams({ api: "1", query: name + ", " + address + country });
+  return "https://www.google.com/maps/search/?" + params.toString();
+}
+
 export const defaultWebsite: Website = {
   venue: { name: "CinCin", short: "CinCin", address: "Str. Observatorului 32–34, Cluj-Napoca" },
   logo: "/logo-hero.webp",
@@ -20,8 +31,8 @@ export const defaultWebsite: Website = {
   prizes: [
     { title: { ro: "Sticlă de Vin", en: "Bottle of wine" }, image: "/prize_wine.webp",
       description: { ro: "Sărbătoriți victoria cu vinul preferat: alb, roșu sau rosé.", en: "Celebrate victory with your favourite wine: white, red or rosé." } },
-    { title: { ro: "Găleată de Bere", en: "Bucket of beer" }, image: "/prize_beer.webp",
-      description: { ro: "O găleată cu beri reci pentru toți membrii echipei de pe locul secund.", en: "A bucket of cold beers for everyone on the second-place team." } },
+    { title: { ro: "Bere pentru echipă", en: "Beer for the team" }, image: prizeGiftIcon,
+      description: { ro: "Echipa de pe locul al doilea primește bere din partea casei.", en: "The second-place team gets beer on the house." } },
     { title: { ro: "Rând de shoturi", en: "Round of shots" }, image: "/prize_shots.webp",
       description: { ro: "Un rând de shoturi la {location} pentru a sărbători bronzul.", en: "A round of shots at {location} to celebrate bronze." } },
   ],

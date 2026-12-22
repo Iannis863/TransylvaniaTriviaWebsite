@@ -18,7 +18,8 @@ export default function LeaderboardSection() {
     ?? data?.seasons.find(item => item.id === data.currentSeasonId);
   const selectedSeason = season?.id ?? "all";
   const edition = selectedSeason === requested ? selection.get("edition") : null;
-  const selectedEdition = edition && season?.editions.some(item => String(item.number) === edition) ? edition : "all";
+  const single = season?.editions.find(item => String(item.number) === edition);
+  const selectedEdition = single ? String(single.number) : "all";
   const compact = !!season && selectedEdition === "all";
   function select(id: string, value = "all") {
     const url = new URL(location.href);
@@ -36,11 +37,11 @@ export default function LeaderboardSection() {
   const date = (value: string) => new Date(value).toLocaleDateString(locale(), { timeZone: "Europe/Bucharest", day: "numeric", month: "short", year: "numeric" });
   const format = (units: number) => (units / 100).toLocaleString(locale(), { maximumFractionDigits: 2 });
   const label = (item: PublicLeaderboard["seasons"][number]) => item.name || t("Sezonul {0} · {1}–{2}", [item.number, item.startYear, item.startYear + 1]);
-  const columns = season
-    ? season.editions.filter(item => selectedEdition === "all" || String(item.number) === selectedEdition).map(item => ({ id: leaderboardScoreKey(season.id, item.number), label: t("Ediția {0}", [item.number]), keys: [leaderboardScoreKey(season.id, item.number)] }))
+  const columns = single ? [] : season
+    ? season.editions.map(item => ({ id: leaderboardScoreKey(season.id, item.number), label: t("Ediția {0}", [item.number]), keys: [leaderboardScoreKey(season.id, item.number)] }))
     : (data?.seasons ?? []).filter(item => item.editions.length).reverse().map(item => ({ id: item.id, label: label(item), keys: item.editions.map(edition => leaderboardScoreKey(item.id, edition.number)) }));
-  const rows = data ? leaderboardStandings(data, selectedSeason, selectedEdition === "all" ? undefined : Number(selectedEdition)) : [];
-  const pad = compact ? "px-2.5 py-3 sm:px-4 sm:py-4" : "px-4 py-4";
+  const rows = data ? leaderboardStandings(data, selectedSeason, single?.number) : [];
+  const pad = season ? "px-2.5 py-3 sm:px-4 sm:py-4" : "px-4 py-4";
   const control = "w-full sm:w-auto max-w-full rounded-lg border border-purple-700/60 bg-[#170a28] px-3 py-2.5 text-sm text-purple-100 focus:outline-none focus:ring-2 focus:ring-amber-400";
   return (
     <section id="leaderboard" className="px-4 py-12 md:py-16 sm:px-6 lg:px-8">
@@ -60,12 +61,12 @@ export default function LeaderboardSection() {
           {season && <div><label className="mb-1 block text-xs text-purple-300" htmlFor="leaderboard-edition">{t("Ediție")}</label>
             <select id="leaderboard-edition" className={control} value={selectedEdition} onChange={event => select(selectedSeason, event.target.value)}>
               <option value="all">{t("Total sezon")}</option>
-              {season.editions.map(item => <option key={item.number} value={item.number}>{t("Ediția {0}", [item.number])} · {new Date(item.eventDate).toLocaleDateString(locale(), { timeZone: "Europe/Bucharest", day: "numeric", month: "short" })}</option>)}
+              {season.editions.map(item => <option key={item.number} value={item.number}>{t("Ediția {0}", [item.number])} · {date(item.eventDate)}</option>)}
             </select>
           </div>}
           {last && update && <p className="text-xs leading-relaxed text-purple-300/80 sm:ml-auto sm:text-right">
-            {t("Ultima ediție publicată")} · {!season && t("Sezonul") + " " + lastSeason?.number + " · "}{t("Ediția {0}", [last.number])}
-            <br />{t("Actualizat: {0}", [date(update)])}
+            {!single && <>{t("Ultima ediție publicată")} · {!season && t("Sezonul") + " " + lastSeason?.number + " · "}{t("Ediția {0}", [last.number])}<br /></>}
+            {t("Actualizat: {0}", [date(update)])}
           </p>}
         </div>
         {season?.number === 1 && <p className="mb-5 text-sm leading-relaxed text-purple-200/90">
@@ -88,9 +89,9 @@ export default function LeaderboardSection() {
             <caption className="sr-only">{season ? label(season) : t("General · toate sezoanele")}{selectedEdition !== "all" ? ` · ${t("Ediția {0}", [selectedEdition])}` : ""}</caption>
             <thead className="border-b border-purple-700/40 bg-purple-950/50 text-xs text-purple-300"><tr>
               <th scope="col" className={pad}>{t("Loc")}</th>
-              <th scope="col" className={compact ? pad + " w-full sm:w-auto sm:min-w-44" : pad + " min-w-44"}>{t("Echipă")}</th>
+              <th scope="col" className={season ? pad + " w-full sm:w-auto sm:min-w-44" : pad + " min-w-44"}>{t("Echipă")}</th>
               {columns.map(column => <th scope="col" key={column.id} className={`whitespace-nowrap px-4 py-4 text-right ${compact ? "hidden sm:table-cell" : ""}`}>{column.label}</th>)}
-              <th scope="col" className={pad + " text-right text-amber-300"}>{compact && <span className="sm:hidden">{t("Puncte")}</span>}<span className={compact ? "hidden sm:inline" : ""}>{t("Total")}</span></th>
+              <th scope="col" className={pad + " text-right text-amber-300"}>{compact && <span className="sm:hidden">{t("Puncte")}</span>}<span className={compact ? "hidden sm:inline" : ""}>{single ? t("Punctaj") : t("Total")}</span></th>
             </tr></thead>
             <tbody>{rows.map(row => {
               const own = row.id === ownId;

@@ -1,12 +1,14 @@
-import { defaultWebsite, renderCopy, type Website } from "@shared/website";
+import { defaultWebsite, prizeGiftIcon, renderCopy, venueMapUrl, type Website } from "@shared/website";
 import { t, locale, useLanguage } from "@/lib/i18n";
 import { CUSTOM_EVENT_DEFAULT_PRIZES, type CustomEventPrizes } from "@shared/custom-events";
 import { Badge } from "@/components/ui/badge";
-import { Trophy, MapPin, Crown } from "lucide-react";
+import { Trophy, MapPin, Crown, Gift, ExternalLink } from "lucide-react";
 
 export default function PrizesSection({ customEvent, editionLabel, eventDate, website = defaultWebsite }: { website?: Website; eventDate?: Date; editionLabel?: string; customEvent?: { prizes: CustomEventPrizes } } = {}) {
   const language = useLanguage();
   const { venue } = website;
+  const mapUrl = venueMapUrl(venue);
+  const isCinCin = venue.name.trim().toLowerCase() === "cincin";
   const arrival = eventDate && new Date(+eventDate - 15 * 60000).toLocaleTimeString(locale(), { timeZone: "Europe/Bucharest", hour: "2-digit", minute: "2-digit", hour12: false });
   const eventPrizes = customEvent?.prizes ?? CUSTOM_EVENT_DEFAULT_PRIZES;
   const prizes = [
@@ -26,7 +28,7 @@ export default function PrizesSection({ customEvent, editionLabel, eventDate, we
       place: t("LOCUL II"),
       title: customEvent ? eventPrizes.second.title : renderCopy(website.prizes[1].title, venue, language),
       desc: customEvent ? eventPrizes.second.description : renderCopy(website.prizes[1].description, venue, language),
-      image: (customEvent ? defaultWebsite : website).prizes[1].image,
+      image: customEvent ? "/prize_beer.webp" : website.prizes[1].image,
       width: 382,
       height: 480,
       badgeColor: "bg-gray-300 text-purple-950",
@@ -81,7 +83,9 @@ export default function PrizesSection({ customEvent, editionLabel, eventDate, we
                   {/* Sticker Graphic */}
                   <div className="relative w-40 h-40 my-3 flex items-center justify-center group">
                     <div className="absolute inset-0 bg-amber-400/10 rounded-full blur-xl group-hover:bg-amber-400/20 transition-all duration-500" />
-                    <img
+                    {p.image === prizeGiftIcon ? (
+                      <Gift aria-hidden="true" strokeWidth={1.4} className="relative size-28 text-gray-200" />
+                    ) : <img
                       src={p.image}
                       width={p.width}
                       height={p.height}
@@ -89,7 +93,7 @@ export default function PrizesSection({ customEvent, editionLabel, eventDate, we
                       decoding="async"
                       alt={p.title}
                       className="relative w-full h-full object-contain filter drop-shadow-[0_10px_20px_rgba(0,0,0,0.8)] group-hover:scale-105 transition-transform duration-300"
-                    />
+                    />}
                   </div>
 
                   {/* Content */}
@@ -137,7 +141,13 @@ export default function PrizesSection({ customEvent, editionLabel, eventDate, we
                 {venue.name.toUpperCase()}
               </h3>
               <p className="text-xs sm:text-sm text-purple-300/80 max-w-lg leading-relaxed font-light mx-auto md:mx-0">
-                 {venue.address} </p>
+                {venue.address}
+              </p>
+              {isCinCin && <p className="text-xs text-purple-300/80">{t("Terasă închisă și încălzită")}</p>}
+              {mapUrl && <a className="inline-flex items-center gap-1.5 rounded-sm text-sm text-amber-300 underline underline-offset-4 hover:text-amber-200 focus-visible:outline-2 focus-visible:outline-amber-300"
+                href={mapUrl} target="_blank" rel="noopener noreferrer">
+                {t("Deschide în Google Maps")} <ExternalLink aria-hidden="true" className="size-3.5" />
+              </a>}
             </div>
 
             <div className="flex flex-col items-center md:items-end gap-2 min-w-0 max-w-full md:max-w-[50%]">
