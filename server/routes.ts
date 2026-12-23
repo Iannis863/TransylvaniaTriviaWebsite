@@ -1,4 +1,5 @@
 import { bookingKinds, mailKinds } from "../shared/mail.js";
+import { registerChristmas, type Christmas } from "./christmas.js";
 import { registerReservation } from "./reservation.js";
 import { publicWaitingList, editBooking, removeBooking, rotateTeamAccess } from "./booking.js";
 import { confirmationContext, registerAcquisition } from "./acquisition.js";
@@ -44,7 +45,8 @@ const checkAuth: RequestHandler = async (req, res, next) => {
 
 export async function registerRoutes(
   httpServer: Server,
-  app: Express
+  app: Express,
+  campaign?: Christmas,
 ): Promise<Server> {
 
   app.use("/api/admin", rateLimit(100));
@@ -64,6 +66,7 @@ export async function registerRoutes(
   registerAcquisition(app, checkAuth);
   registerCalendar(app, checkAuth);
   registerReservation(app);
+  registerChristmas(app, checkAuth, campaign);
   registerWebsite(app, checkAuth);
   registerContent(app, checkAuth);
   registerLeaderboardRoutes(app, checkAuth);

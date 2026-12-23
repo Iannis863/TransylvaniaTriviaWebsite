@@ -1,3 +1,4 @@
+import { ChristmasLink, useCampaign } from "@/components/ChristmasLink";
 import { lazy, Suspense } from "react";
 import LeaderboardSection from "@/components/LeaderboardSection";
 import { defaultWebsite, displayVenue, renderCopy, smallLogo, type Website } from "@shared/website";
@@ -32,6 +33,7 @@ declare global { interface Window { initialSchedule?: Promise<ScheduleResponse |
 const SECTION_IDS = ["hero", "registration", "games", "leaderboard", "prizes", "rulebook"];
 
 export default function Home() {
+  const campaign = useCampaign();
   const { isLoading: isAuthLoading } = useAuth();
   const [activeSection, setActiveSection] = useState("hero");
   const [scheduleState, setScheduleState] = useState<(ActiveEditionState & { website?: Website; canReleaseMore?: boolean }) | null>(null);
@@ -205,14 +207,15 @@ export default function Home() {
 
         {/* 1. Hero Section */}
         <div id="hero">
-          {scheduleState ? <HeroSection website={website} scheduleState={scheduleState}
+          {scheduleState ? <HeroSection campaignOpen={campaign.open} website={website} scheduleState={scheduleState}
             onRegisterClick={navigateToRegistration}
             waitlistOnly={isWaitlistOnly}
             registeredCount={registeredTeams.length}
             maxTeams={scheduleState.currentEdition.maxTeams}
           /> : <section className="hero-layout flex flex-col items-center px-4">
             <SiteLogo src={smallLogo(website.logo)} width={144} height={144} fetchPriority="high"
-              className="aspect-square h-auto w-[282px] sm:w-[352px] md:w-[422px] lg:w-[440px] object-contain" />
+              className={`aspect-square h-auto w-[282px] ${campaign.open ? "max-sm:!w-[232px]" : ""} sm:w-[352px] md:w-[422px] lg:w-[440px] object-contain`} />
+            <ChristmasLink open={campaign.open} />
             <h1 className="mt-2 md:mt-3 text-center text-3xl sm:text-5xl font-heading tracking-widest text-gold-gradient">{t("QUIZ SĂPTĂMÂNAL")}</h1>
             {inactiveSite ? <p className="py-8">{noEvent}</p> : !teamsError ? <p role="status" className="py-8">{t("Se încarcă…")}</p> :
               <button onClick={fetchRegistrations} disabled={isLoadingTeams} className="py-8 text-amber-300 underline">

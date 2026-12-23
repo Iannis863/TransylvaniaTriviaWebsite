@@ -3,6 +3,21 @@ import type { ActiveEditionState } from "@shared/schedule";
 import { t } from "@/lib/i18n";
 import { useNow } from "@/hooks/use-now";
 
+export function countdown(end: number, now: number) {
+  const remaining = Math.max(0, Math.floor((end - now) / 1000));
+  const daysRemaining = Math.floor(remaining / 86400);
+  const hoursRemaining = Math.floor(remaining / 3600) % 24;
+  const minutesRemaining = Math.floor(remaining / 60) % 60;
+  const secondsRemaining = remaining % 60;
+
+  return [
+    { label: "ZILE", value: daysRemaining.toString().padStart(2, "0"), color: "text-amber-400" },
+    { label: "ORE", value: hoursRemaining.toString().padStart(2, "0"), color: "text-amber-300" },
+    { label: "MINUTE", value: minutesRemaining.toString().padStart(2, "0"), color: "text-purple-300" },
+    { label: "SECUNDE", value: secondsRemaining.toString().padStart(2, "0"), color: "text-purple-400" },
+  ];
+}
+
 export default function EditionCountdown({ scheduleState, venue }: {
   scheduleState: ActiveEditionState;
   venue: string;
@@ -10,18 +25,7 @@ export default function EditionCountdown({ scheduleState, venue }: {
   const { formattedTime, isHappeningNow, isHappeningToday } = scheduleState;
   const now = useNow();
   const ended = +scheduleState.eventDate + 4 * 3600000 <= now;
-  const remaining = Math.max(0, Math.floor((+scheduleState.eventDate - now) / 1000));
-  const daysRemaining = Math.floor(remaining / 86400);
-  const hoursRemaining = Math.floor(remaining / 3600) % 24;
-  const minutesRemaining = Math.floor(remaining / 60) % 60;
-  const secondsRemaining = remaining % 60;
-
-  const timeUnits = [
-    { label: "ZILE", value: daysRemaining.toString().padStart(2, "0"), color: "text-amber-400" },
-    { label: "ORE", value: hoursRemaining.toString().padStart(2, "0"), color: "text-amber-300" },
-    { label: "MINUTE", value: minutesRemaining.toString().padStart(2, "0"), color: "text-purple-300" },
-    { label: "SECUNDE", value: secondsRemaining.toString().padStart(2, "0"), color: "text-purple-400" },
-  ];
+  const timeUnits = countdown(+scheduleState.eventDate, now);
 
   return (
     <div className="mx-auto w-full max-w-2xl px-4 sm:px-0 text-center">

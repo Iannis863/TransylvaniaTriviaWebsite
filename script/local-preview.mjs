@@ -35,12 +35,29 @@ setupSecurity(app);
 setupRequestBodyParsers(app);
 app.get('/api/health', (_req, res) => res.json({ status: 'ok', database: 'memory', preview: true }));
 const server = createServer(app);
-await registerRoutes(server, app);
+// This loopback-only process owns the simulated clock and a fresh, disposable database.
+// Production calls registerRoutes without an override and always uses the database clock.
+async function openLocalChristmas() {
+  const { PGlite } = await import('@electric-sql/pglite');
+  const { Christmas } = await import('../server/christmas.ts');
+  const { opens } = await import('../shared/christmas.ts');
+  const pg = new PGlite();
+  await pg.exec(await readFile(new URL('../migrations/0001_christmas_2026.sql', import.meta.url), 'utf8'));
+  let offset = opens - 60_000 - Date.now();
+  const campaign = new Christmas(fn => pg.transaction(fn), () => Date.now() + offset);
+  await campaign.change({ action: 'enable', revision: 0, reference: '1000', confirmed: true });
+  offset = opens + 10 * 60_000 - Date.now();
+  return campaign;
+}
+
+const campaign = process.argv.includes('--christmas') ? await openLocalChristmas() : undefined;
+await registerRoutes(server, app, campaign);
 app.use((error, _req, res, _next) => res.status(error.status || 500).json({ message: error.status ? error.message : 'Internal Server Error' }));
 await setupVite(server, app);
 const port = Number(process.env.PORT || 3333);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid local preview port');
 server.listen(port, '127.0.0.1', () => {
+  if (campaign) console.log('Christmas simulation open at 18:00 Bucharest time. Only fictional data should be used.');
   console.log(`Local preview: http://localhost:${port}`);
   console.log(`Admin: http://localhost:${port}/admin — password: local-trivia-admin`);
   console.log(`Sample custom event: http://localhost:${port}/hermes — fixed capacity: 3 teams`);

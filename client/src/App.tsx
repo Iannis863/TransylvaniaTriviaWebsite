@@ -9,6 +9,8 @@ import NotFound from "@/pages/not-found";
 import Home from "@/pages/Home";
 import PageErrorBoundary from "@/components/PageErrorBoundary";
 
+const Christmas = lazy(() => import("@/pages/Christmas"));
+const ChristmasRules = lazy(() => import("@/pages/ChristmasRules"));
 const AdminPanel = lazy(() => import("@/pages/AdminPanel"));
 const Team = lazy(() => import("@/pages/Team"));
 const Account = lazy(() => import("@/pages/Account"));
@@ -22,6 +24,8 @@ function Router() {
         <Route path="/admin" component={AdminPanel} />
         <Route path="/echipa" component={Team} />
         <Route path="/cont" component={Account} />
+        <Route path="/pariudecraciun/regulament" component={ChristmasRules} />
+        <Route path="/pariudecraciun" component={Christmas} />
         <Route path="/:slug" component={CustomEvent} />
         <Route component={NotFound} />
       </Switch>

@@ -3,7 +3,7 @@ import { defaultWebsite, smallLogo, type Website } from "@shared/website";
 import SiteLogo from "./SiteLogo";
 import { MapPin, Instagram, Facebook, Youtube } from "lucide-react";
 
-const social = [
+export const social = [
   ["Instagram", "https://www.instagram.com/transilvaniatrivia?bqrl=MTJ4amM4NjB2dzhlYg%3D%3D&utm_source=qr", <Instagram key="ig" />],
   ["TikTok", "https://www.tiktok.com/@transilvaniatrivia", <svg key="tt" viewBox="0 0 24 24" fill="currentColor"><path d="M14 2h3c.25 3 2 4.65 5 5v3.5a9.3 9.3 0 0 1-5-1.6v6.7a6.7 6.7 0 1 1-7.9-6.57v3.65a3.15 3.15 0 1 0 4.3 2.92V2z"/></svg>],
   ["Facebook", "https://www.facebook.com/share/1CvJ1mwdTX/?mibextid=wwXIfr", <Facebook key="fb" />],

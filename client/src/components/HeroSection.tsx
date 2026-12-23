@@ -1,3 +1,4 @@
+import { ChristmasLink } from "@/components/ChristmasLink";
 import { useQuery } from "@tanstack/react-query";
 import SiteLogo from "./SiteLogo";
 import { defaultWebsite, renderCopy, venueMapUrl, type Website } from "@shared/website";
@@ -12,6 +13,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { Calendar, MapPin, Users, CalendarDays, ArrowRight } from "lucide-react";
 
 interface HeroSectionProps {
+  campaignOpen: boolean;
   website: Website;
   scheduleState: ActiveEditionState;
   onRegisterClick: () => void;
@@ -20,7 +22,7 @@ interface HeroSectionProps {
   maxTeams: number;
 }
 
-export default function HeroSection({ website, scheduleState, onRegisterClick, waitlistOnly, registeredCount, maxTeams }: HeroSectionProps) {
+export default function HeroSection({ campaignOpen, website, scheduleState, onRegisterClick, waitlistOnly, registeredCount, maxTeams }: HeroSectionProps) {
   const language = useLanguage();
   const { venue } = website;
   const mapUrl = venueMapUrl(venue);
@@ -64,7 +66,9 @@ export default function HeroSection({ website, scheduleState, onRegisterClick, w
       <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[700px] h-[700px] bg-purple-600/15 rounded-full blur-[150px] pointer-events-none" />
       <div className="absolute top-1/3 left-1/2 -translate-x-1/2 w-[450px] h-[450px] bg-amber-500/10 rounded-full blur-[130px] pointer-events-none" />
 
-      <div className="w-full min-w-0 max-w-5xl mx-auto flex flex-col items-center text-center relative z-10">
+      <div className={`w-full min-w-0 max-w-5xl mx-auto flex flex-col items-center text-center relative z-10 ${
+        campaignOpen ? "max-sm:[&_.hero-actions]:contents max-sm:[&_.hero-details]:order-1 max-sm:[&_.hero-details]:mt-4 max-sm:[&_.hero-actions_button:last-child]:order-2" : ""
+      }`}>
 
         {/* Hero Logo Emblem / Temporary National Day Banner */}
         <div className={`relative group ${showNationalDayBanner ? "w-full max-w-[340px] sm:max-w-[540px] md:max-w-[660px] lg:max-w-[740px]" : ""}`}>
@@ -84,11 +88,12 @@ export default function HeroSection({ website, scheduleState, onRegisterClick, w
               width={880}
               height={880}
               fetchPriority="high"
-              className="relative w-[282px] sm:w-[352px] md:w-[422px] lg:w-[440px] h-auto object-contain drop-shadow-[0_20px_40px_rgba(0,0,0,0.9)] filter hover:scale-102 transition-transform duration-500"
+              className={`relative w-[282px] ${campaignOpen ? "max-sm:!w-[232px] lg:!w-[clamp(280px,38svh,440px)]" : ""} sm:w-[352px] md:w-[422px] lg:w-[440px] h-auto object-contain drop-shadow-[0_20px_40px_rgba(0,0,0,0.9)] filter hover:scale-102 transition-transform duration-500`}
             />
           )}
         </div>
 
+        <ChristmasLink open={campaignOpen} />
         {/* Master Headline */}
         <h1 className="w-full break-words text-3xl sm:text-5xl md:text-6xl sm:leading-[1.2] md:leading-[1.2] font-heading tracking-widest text-gold-gradient mt-2 mb-4 md:mt-3 md:mb-5 drop-shadow-lg max-w-4xl max-[379px]:text-[26px] max-[379px]:tracking-wider">
            {renderCopy(website.title, venue, language)} </h1>

@@ -1,6 +1,7 @@
 import { storage, type IStorage } from "./storage.js";
 import { notifications, type NotificationService } from "./notifications.js";
 import { reminderIsDue, eventInfo, stageBooking, registrationEventDate } from "./booking-mail.js";
+import { christmas } from "./christmas.js";
 export { reminderIsDue } from "./booking-mail.js";
 
 export async function notificationPass(source: IStorage, mail: NotificationService, now = new Date()) {
@@ -42,7 +43,9 @@ export async function notificationPass(source: IStorage, mail: NotificationServi
 
 let running: Promise<{ sent: number; failed: number }> | undefined;
 export function runNotifications(now = new Date()) {
-  return running ??= notificationPass(storage, notifications, now).finally(() => { running = undefined });
+  return running ??= notificationPass(storage, notifications, now).finally(async () => {
+    await christmas.cleanup().catch(() => console.error("[Christmas] Cleanup failed"));
+  }).finally(() => { running = undefined });
 }
 export function startScheduler() {
   const run = () => runNotifications().catch(() => console.error("[Scheduler] Notification run failed"));

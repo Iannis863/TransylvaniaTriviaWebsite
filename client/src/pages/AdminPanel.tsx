@@ -10,6 +10,7 @@ import AdminLeaderboard from "@/components/AdminLeaderboard";
 import AdminCustomEvents from "@/components/AdminCustomEvents";
 import { locale, setLanguage, t } from "@/lib/i18n";
 import LanguageToggle from "@/components/LanguageToggle";
+import AdminChristmas from "@/components/AdminChristmas";
 import AdminEmails from "@/components/AdminEmails";
 import { useState, useEffect, useCallback, useRef } from "react";
 import {
@@ -99,7 +100,7 @@ export default function AdminPanel() {
   const [authError, setAuthError] = useState("");
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [isAuthed, setIsAuthed] = useState(false);
-  const [activeTab, setActiveTab] = useState<"editions" | "teams" | "acquisition" | "website" | "games" | "emails">("editions");
+  const [activeTab, setActiveTab] = useState<"editions" | "teams" | "acquisition" | "website" | "games" | "emails" | "christmas">("editions");
 
   const [previewWeek, setPreviewWeek] = useState<number>();
   const [jumpTo, setJumpTo] = useState<string>();
@@ -407,7 +408,7 @@ export default function AdminPanel() {
     <div className="min-h-screen bg-[#07020d] text-white">
       {toast && <Toast msg={toast.msg} ok={toast.ok} />}
 
-      <LanguageToggle />
+      {activeTab !== "christmas" && <LanguageToggle />}
       {/* Header */}
       <header className="border-b border-purple-800/40 bg-[#0c0317]/80 backdrop-blur-xl px-6 py-4 flex items-center justify-between">
         <div className="flex items-center gap-3">
@@ -424,7 +425,7 @@ export default function AdminPanel() {
 
       {/* Tabs */}
       <div className="border-b border-purple-800/30 px-6 flex gap-1 pt-4 overflow-x-auto whitespace-nowrap">
-        {(["editions", "teams", "acquisition", "website", "emails", "games"] as const).map(tab => (
+        {(["editions", "teams", "acquisition", "website", "emails", "games", "christmas"] as const).map(tab => (
           <button
             key={tab}
             onClick={() => setActiveTab(tab)}
@@ -442,6 +443,8 @@ export default function AdminPanel() {
               <span className="flex items-center gap-1.5"><ChartColumn className="h-3.5 w-3.5" />{t("Surse de înscriere")}</span>
             ) : tab === "website" ? (
               <span className="flex items-center gap-1.5"><Globe className="w-3.5 h-3.5" />Website</span>
+            ) : tab === "christmas" ? (
+              <span>Pariul de Crăciun</span>
             ) : tab === "emails" ? (
               <span>{t("Emailuri")}</span>
             ) : (
@@ -460,6 +463,7 @@ export default function AdminPanel() {
 
         {activeTab === "acquisition" && <AdminAcquisition api={api} />}
         {activeTab === "website" && <AdminWebsite api={api} />}
+        {activeTab === "christmas" && <AdminChristmas api={api} />}
         {activeTab === "emails" && <AdminEmails api={api} />}
         {activeTab === "editions" && <>
           <div className="flex flex-wrap gap-2">
