@@ -158,6 +158,10 @@ export const registrations = pgTable("app_registrations", {
   phoneNumber: text("phone_number"),
   memberCount: integer("member_count").notNull(),
   language: text("language").$type<"ro" | "en">().default("ro").notNull(),
+  bookingVersion: integer("booking_version").notNull().default(1),
+  scheduleRevision: integer("schedule_revision").notNull().default(0),
+  accessEpoch: integer("access_epoch").notNull().default(0),
+  confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
   confirmationQueued: boolean("confirmation_queued").default(false).notNull(),
   waitlistQueued: boolean("waitlist_queued").default(false).notNull(),
   status: text("status").$type<"CONFIRMED" | "WAITLISTED">().default("CONFIRMED").notNull(),
@@ -171,6 +175,7 @@ export const insertRegistrationSchema = createInsertSchema(registrations).omit({
   registeredAt: true,
   reminderSent: true,
   eventDate: true,
+  bookingVersion: true, scheduleRevision: true, accessEpoch: true, confirmedAt: true,
   confirmationQueued: true,
   waitlistQueued: true,
   status: true,
@@ -252,6 +257,10 @@ export const emailDeliveries = pgTable("app_email_deliveries", {
   weekId: text("week_id"),
   kind: text("kind").notNull(),
   email: text("email").notNull(),
+  context: jsonb("context"),
+  attempts: integer("attempts").notNull().default(0),
+  outcome: text("outcome"),
+  attemptStartedAt: timestamp("attempt_started_at", { withTimezone: true }),
   payload: jsonb("payload").notNull(),
   eventDate: timestamp("event_date", { withTimezone: true }).notNull(),
   sentAt: timestamp("sent_at", { withTimezone: true }),
@@ -260,7 +269,6 @@ export const emailDeliveries = pgTable("app_email_deliveries", {
   lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true }),
   lastError: text("last_error"),
 }, table => [
-  uniqueIndex("app_email_deliveries_registration_id_kind_email_key").on(table.registrationId, table.kind, table.email),
   uniqueIndex("app_email_deliveries_scope_kind_email_key").on(table.scopeKey, table.kind, table.email),
 ]);
 export const appSessions = pgTable("app_sessions", {

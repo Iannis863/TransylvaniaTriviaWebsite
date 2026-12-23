@@ -1,3 +1,5 @@
+import { fillTables } from "./booking.js";
+import { reschedule } from "./booking-mail.js";
 import { randomUUID } from "node:crypto";
 import { CUSTOM_EVENT_DEFAULT_PRIZES, customEventRegistrationKey, type CustomEvent, type CustomEventInput, type CustomEventAdminView, type CustomEventView } from "../shared/custom-events.js";
 import type { IStorage, StoredCustomEvent } from "./storage.js";
@@ -14,13 +16,15 @@ export function customEventView(event: CustomEvent): CustomEventView {
 }
 export async function customEventAdminView(source: IStorage, event: CustomEvent): Promise<CustomEventAdminView> {
   const registrations = (await source.getRegistrations(customEventRegistrationKey(event.id))).sort((a, b) => a.registeredAt.getTime() - b.registeredAt.getTime());
-  return { ...customEventView(event), confirmedCount: registrations.filter(item => item.status === "CONFIRMED").length,
+  return {
+    ...customEventView(event), cancelled: !!await source.readContent("cancelled:" + customEventRegistrationKey(event.id)), confirmedCount: registrations.filter(item => item.status === "CONFIRMED").length,
     waitlistCount: registrations.filter(item => item.status === "WAITLISTED").length,
     registrations: registrations.map(({ id, teamName, captainName, email, phoneNumber, memberCount, teamId, status, registeredAt }) => ({ id, teamName, captainName, email, phoneNumber, memberCount, teamId, status, registeredAt: registeredAt.toISOString() })) };
 }
 export async function saveCustomEvent(source: IStorage, input: CustomEventInput, id?: string): Promise<CustomEvent> {
   const eventId = id ?? randomUUID();
   return source.withEditionMutation(customEventRegistrationKey(eventId), async locked => {
+    if (id && await locked.readContent("cancelled:" + customEventRegistrationKey(id))) throw new CustomEventError("Evenimentul a fost anulat.", 409);
     const previous = id ? await locked.getCustomEvent(id) : undefined;
     if (id && !previous) throw new CustomEventError("Evenimentul nu a fost găsit.", 404);
     const matching = await locked.getCustomEventBySlug(input.slug);
@@ -39,7 +43,11 @@ export async function saveCustomEvent(source: IStorage, input: CustomEventInput,
       isCollaboration, collaboratorName, collaboratorLogoData,
       notificationRevision: (previous?.notificationRevision ?? 0) + (changedDate ? 1 : 0) };
     await locked.saveCustomEvent(event);
-    if (changedDate) await locked.rescheduleCustomRegistrations(customEventRegistrationKey(eventId), event.eventDate);
+    const key = customEventRegistrationKey(eventId);
+    if (previous && (changedDate || previous.venue !== event.venue || previous.address !== event.address)) {
+      await reschedule(locked, key, event.eventDate, { name: previous.venue, short: previous.venue, address: previous.address }, previous.eventDate);
+    }
+    if (previous && event.isPublished && (previous.maxTeams < event.maxTeams || !previous.isPublished)) await fillTables(locked, key);
     return event;
   });
 }

@@ -1,3 +1,4 @@
+import { rotateTeamAccess } from "./booking.js";
 import { randomBytes } from "node:crypto";
 import { storage, type IStorage } from "./storage.js";
 
@@ -50,6 +51,7 @@ export class TeamService {
       await source.updateUserTeam(requesterId, teamId, "MEMBER");
       await source.updateUserTeam(newLeaderId, teamId, "TEAM_LEADER");
       await source.updateTeam(teamId, { leaderId: newLeaderId });
+      await rotateTeamAccess(source, teamId);
     });
   }
   leave(userId: string, deleteAccount = false) {
@@ -63,7 +65,11 @@ export class TeamService {
           if (others.length) {
             await source.updateUserTeam(others[0].id, team.id, "TEAM_LEADER");
             await source.updateTeam(team.id, { leaderId: others[0].id });
-          } else await source.deleteTeam(team.id);
+            await rotateTeamAccess(source, team.id);
+          } else {
+            await rotateTeamAccess(source, team.id, true);
+            await source.deleteTeam(team.id);
+          }
         }
       }
       if (deleteAccount) { await source.deleteUser(userId); return undefined; }
@@ -71,7 +77,7 @@ export class TeamService {
     });
   }
   delete(teamId: string) {
-    return this.source.withTeamMutation(source => source.deleteTeam(teamId));
+    return this.source.withTeamMutation(async source => { await rotateTeamAccess(source, teamId, true); return source.deleteTeam(teamId); });
   }
 }
 export const teamService = new TeamService();

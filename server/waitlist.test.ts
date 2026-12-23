@@ -27,9 +27,10 @@ test("capacity expands at 9 and 11, stops automatic acceptance at 15, and approv
   assert.equal(await source.getEditionCapacityOverride("s1-e1"), 17);
   assert.equal((await source.createRegistrationWithinCapacity(booking("Late team"), 10)).status, "WAITLISTED");
   await source.setEditionCapacityOverride("s1-e1", 40);
-  assert.equal((await source.createRegistrationWithinCapacity(booking("Still waiting"), 10)).status, "WAITLISTED", "Raising capacity cannot bypass the waiting list");
+  assert.equal((await source.createRegistrationWithinCapacity(booking("New arrival"), 10)).status, "CONFIRMED");
+  assert.ok((await source.getRegistrations()).every(r=>r.status==="CONFIRMED"),"All earlier waiting teams were promoted first");
   for (const reg of (await source.getRegistrations()).filter(r => r.status === "CONFIRMED").slice(0, 4)) await source.deleteRegistration(reg.id);
-  assert.equal((await source.createRegistrationWithinCapacity(booking("No queue jumping"), 10)).status, "WAITLISTED");
+  assert.equal((await source.createRegistrationWithinCapacity(booking("No queue jumping"), 10)).status, "CONFIRMED");
   assert.equal((await source.approveRegistration(waiting[2].id))?.status, "CONFIRMED");
   t.mock.timers.setTime(eventDate.getTime());
   await assert.rejects(source.approveRegistration(waiting[3].id), /EVENT_CLOSED/);
@@ -63,7 +64,7 @@ test("waiting teams get personalized waiting mail, then confirmations and remind
   await service.queue(confirmed, "confirmation"); await service.queue(confirmed, "confirmation");
   await service.deliver(confirmed.id); await service.deliver(confirmed.id);
   assert.equal(sent.length, 5);
-  assert.ok(sent.slice(3).every(email => email.subject.startsWith("Registration confirmed")));
+  assert.ok(sent.slice(3).every(email => email.subject.startsWith("A table is available")));
   assert.equal(reminderIsDue(confirmed, new Date("2026-10-06T10:00:00Z")), true);
   assert.ok((await service.listDeliveries()).every(item => item.sentAt && item.lastAttemptAt && !item.lastError));
 });
@@ -81,7 +82,7 @@ test("unsent waitlist mail is cancelled after acceptance; deleted registrations 
   await service.queue(confirmed, "confirmation");
   fail = false;
   await service.deliver(waiting.id, new Date(Date.now() + 60001));
-  assert.equal(sent.length, 1); assert.match(sent[0].subject, /Registration confirmed/);
+  assert.equal(sent.length, 1); assert.match(sent[0].subject, /A table is available/);
   assert.ok((await service.listDeliveries()).find(item => item.kind === "waitlist")?.cancelledAt);
   const deleted = await source.createRegistration(booking("Deleted team"));
   await service.queue(deleted, "confirmation"); await source.deleteRegistration(deleted.id); await service.deliver(deleted.id);
@@ -134,10 +135,10 @@ test("API keeps waitlist contacts private, protects approvals, previews real tem
   assert.equal(late.body.status, "WAITLISTED");
   assert.equal((await request("/api/admin/emails")).status, 401);
   const emails = await request("/api/admin/emails", "GET", undefined, admin);
-  assert.equal(emails.body.configured, false); assert.equal(emails.body.templates.length, 9);
-  assert.deepEqual(emails.body.templates[0].payload, buildEventEmail("confirmation", { name: "Ana", email: "ana@example.com", teamName: "Echipa Exemplu", memberCount: 4, eventDate, isCaptain: true }));
-  assert.deepEqual(emails.body.templates[6].payload, buildPasswordResetEmail("ana@example.com", "123456"));
-  assert.equal(emails.body.deliveries.filter((d: any) => d.registrationId === linked.body.id && d.kind === "confirmation").length, 1);
+  assert.equal(emails.body.configured, false); assert.equal(emails.body.templates.length, 31);
+  assert.deepEqual(emails.body.templates[0].payload, buildEventEmail("confirmation", { name: "Ana", email: "ana@example.com", teamName: "Echipa Exemplu", memberCount: 4, eventDate, isCaptain: true, games:true,manageUrl:"#demonstratie" }));
+  assert.deepEqual(emails.body.templates.find((x:any)=>x.kind==="password-reset").payload, buildPasswordResetEmail("ana@example.com", "123456"));
+  assert.equal(emails.body.deliveries.filter((d: any) => d.registrationId === linked.body.id && d.kind === "promotion").length, 1);
   assert.ok(emails.body.deliveries.every((d: any) => !d.sentAt));
   const clue = "O călătorie printre stele & <planete>";
   assert.equal((await request("/api/admin/editions/s1-e1/clue", "PATCH", { clue })).status, 401);

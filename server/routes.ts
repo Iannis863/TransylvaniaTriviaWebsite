@@ -1,4 +1,6 @@
-import { publicWaitingList } from "./booking.js";
+import { bookingKinds, mailKinds } from "../shared/mail.js";
+import { registerReservation } from "./reservation.js";
+import { publicWaitingList, editBooking, removeBooking, rotateTeamAccess } from "./booking.js";
 import { confirmationContext, registerAcquisition } from "./acquisition.js";
 import { emailCopy } from "./email-copy.js";
 import { registerWebsite, publishedSite } from "./website.js";
@@ -18,10 +20,10 @@ import { getEditionDateTime } from "../shared/schedule.js";
 import { ZodError, z } from "zod";
 import { fromZodError } from "zod-validation-error";
 import { canReleaseMore, capacityPolicy, expandedCapacity, legacySetting } from "../shared/booking.js";
-import { buildEventEmail, buildPasswordResetEmail, buildWelcomeEmail, buildGamesCompletedEmail, FROM_EMAIL, sendPasswordResetCode } from "./email.js";
+import { buildWaitlistAlert, buildEventEmail, buildPasswordResetEmail, buildWelcomeEmail, buildGamesCompletedEmail, FROM_EMAIL, sendPasswordResetCode } from "./email.js";
 import { teamService, TeamError } from "./team-service.js";
 import { notifications, welcomeEmailScope } from "./notifications.js";
-import { reminderIsDue, runNotifications } from "./scheduler.js";
+import { runNotifications } from "./scheduler.js";
 import { randomInt } from "crypto";
 import { establishSession, hashPassword, verifyPassword, publicUser, requireUser, rateLimit, safeEqual } from "./security.js";
 
@@ -61,6 +63,7 @@ export async function registerRoutes(
   app.use("/api/auth/me", requireUser);
   registerAcquisition(app, checkAuth);
   registerCalendar(app, checkAuth);
+  registerReservation(app);
   registerWebsite(app, checkAuth);
   registerContent(app, checkAuth);
   registerLeaderboardRoutes(app, checkAuth);
@@ -145,6 +148,7 @@ export async function registerRoutes(
   app.delete("/api/admin/users/:id", checkAuth, async (req, res) => {
     try {
       await teamService.leave(req.params.id, true);
+      await notifications.flush();
       res.json({ success: true });
     } catch (error) {
       if (error instanceof ZodError) return res.status(400).json({ message: fromZodError(error).message });
@@ -165,6 +169,9 @@ export async function registerRoutes(
       if (!editionId) return res.json({ editionId: null, count: 0, teams: [] });
       const customEventId = customEventIdFromRegistrationKey(editionId);
       if (customEventId && !(await storage.getCustomEvent(customEventId))?.isPublished) return res.status(404).json({ message: "Evenimentul nu a fost găsit." });
+      if (!customEventId && (await calendar(storage)).editions.some(ed=>ed.id===editionId && !eligibleEdition(ed))) {
+        return res.status(404).json({message:"Ediția nu este activă."});
+      }
       const registeredList = await storage.getRegistrations(editionId);
       
       // Mask email / phone for public view
@@ -225,20 +232,8 @@ export async function registerRoutes(
         registration = await storage.createRegistrationWithinCapacity(data, capacity);
       }
       
-      let emailStatus = "pending";
-      try {
-        await notifications.queue(registration, registration.status === "WAITLISTED" ? "waitlist" : "confirmation");
-        if (registration.status === "WAITLISTED") await storage.markWaitlistQueued(registration.id);
-        else await storage.markConfirmationQueued(registration.id);
-        // Hobby cron runs once daily; registrations made afterward still receive today's reminder.
-        if (reminderIsDue(registration)) await notifications.queue(registration, "reminder");
-        const delivery = await notifications.deliver(registration.id);
-        if (await notifications.reminderComplete(registration.id)) await storage.markReminderSent(registration.id);
-        emailStatus = delivery.failed === 0 && delivery.sent > 0 ? "sent" : "pending";
-      } catch (emailErr) {
-        console.error("Failed to queue/send confirmation:", emailErr);
-      }
-      
+      const delivery = await notifications.flush(registration.editionId);
+      const emailStatus = delivery && delivery.failed === 0 && delivery.sent > 0 ? "sent" : "pending";
       res.status(201).json({ ...registration, emailStatus, ...await confirmationContext(registration) });
     } catch (error) {
       if (error instanceof ZodError) return res.status(400).json({ message: fromZodError(error).message });
@@ -266,7 +261,8 @@ export async function registerRoutes(
   app.delete("/api/registrations/:id", checkAuth, async (req, res) => {
     try {
       const { id } = req.params;
-      const deleted = await storage.deleteRegistration(id);
+      const deleted = await removeBooking(storage, id);
+      if (deleted) await notifications.flush(deleted);
       if (deleted) {
         res.status(200).json({ message: "Echipa a fost ștearsă cu succes" });
       } else {
@@ -452,7 +448,13 @@ export async function registerRoutes(
       }).parse(req.body);
       const existing = await storage.getUserByEmail(email);
       if (existing && existing.id !== userId) return res.status(409).json({ message: "Email deja utilizat" });
-      const updatedUser = await storage.updateUser(userId, { name, email, phoneNumber });
+      const updatedUser = await storage.withTeamMutation(async tx => {
+        const old = await tx.getUser(userId);
+        const result = await tx.updateUser(userId, { name, email, phoneNumber });
+        if (old?.teamId && old.email !== email && (await tx.getTeam(old.teamId))?.leaderId === userId) await rotateTeamAccess(tx, old.teamId);
+        return result;
+      });
+      await notifications.flush();
       res.json(publicUser(updatedUser));
     } catch (error: any) {
       if (error instanceof ZodError) return res.status(400).json({ message: fromZodError(error).message });
@@ -466,6 +468,7 @@ export async function registerRoutes(
   app.delete("/api/auth/me", async (req, res) => {
     try {
       await teamService.leave(req.session.userId!, true);
+      await notifications.flush();
       req.session.destroy(() => {});
       res.clearCookie("tt.sid", { path: "/" });
       res.json({ success: true });
@@ -481,6 +484,7 @@ export async function registerRoutes(
   app.post("/api/teams/leave", async (req, res) => {
     try {
       const user = await teamService.leave(req.session.userId!);
+      await notifications.flush();
       res.json(publicUser(user));
     } catch (error) {
       if (error instanceof ZodError) return res.status(400).json({ message: fromZodError(error).message });
@@ -540,6 +544,7 @@ export async function registerRoutes(
     try {
       const { newLeaderId } = z.object({ newLeaderId: z.string().min(1).max(100) }).parse(req.body);
       await teamService.transfer(req.session.userId!, req.params.teamId, newLeaderId);
+      await notifications.flush();
       res.json({ ok: true });
     } catch (error) {
       if (error instanceof ZodError) return res.status(400).json({ message: fromZodError(error).message });
@@ -645,7 +650,11 @@ export async function registerRoutes(
     try {
       const teamId = res.locals.user.teamId;
       const registrations = (await storage.getRegistrations()).filter(r => r.teamId && r.teamId === teamId);
-      res.json(registrations.map(({ id, editionId, status, memberCount, eventDate, registeredAt }) => ({ id, editionId, status, memberCount, eventDate, registeredAt })));
+      const cancelled = new Set((await calendar(storage)).editions.filter(ed=>ed.cancelled || ed.isCancelled).map(ed=>ed.id));
+      res.json(await Promise.all(registrations.map(async ({id,editionId,status,memberCount,eventDate,registeredAt})=>{
+        const stopped = customEventIdFromRegistrationKey(editionId) ? await storage.readContent("cancelled:"+editionId) : cancelled.has(editionId);
+        return {id,editionId,status:stopped?"CANCELLED":status,memberCount,eventDate,registeredAt};
+      })));
     } catch { res.status(500).json({ message: "Înscrierile nu au putut fi încărcate." }); }
   });
 
@@ -653,15 +662,8 @@ export async function registerRoutes(
     try {
       const registration = await storage.approveRegistration(req.params.id);
       if (!registration) return res.status(404).json({ message: "Înscriere inexistentă" });
-      let emailStatus = "pending";
-      try {
-        await notifications.queue(registration, "confirmation");
-        await storage.markConfirmationQueued(registration.id);
-        if (reminderIsDue(registration)) await notifications.queue(registration, "reminder");
-        const result = await notifications.deliver(registration.id);
-        if (await notifications.reminderComplete(registration.id)) await storage.markReminderSent(registration.id);
-        emailStatus = result.failed === 0 ? "queued-or-sent" : "pending";
-      } catch { /* Durable confirmation flag allows the scheduler to retry after an interrupted approval. */ }
+      const result = await notifications.flush(registration.editionId);
+      const emailStatus = result?.failed === 0 ? "queued-or-sent" : "pending";
       res.json({ ...registration, emailStatus });
     } catch (error) {
       if (error instanceof Error && error.message === "EVENT_CLOSED") return res.status(409).json({ message: "Evenimentul a început deja." });
@@ -674,19 +676,29 @@ export async function registerRoutes(
     try {
       const language = req.query.language === "en" ? "en" as const : "ro" as const;
       const details = { venue: (await publishedSite(storage)).venue, language, email: "ana@example.com", name: "Ana", teamName: "Echipa Exemplu", memberCount: 4, eventDate: (await activeSchedule(storage))?.eventDate ?? new Date(), isCaptain: true };
-      const templates = await Promise.all(["confirmation", "waitlist", "reminder", "password-reset", "welcome", "games-completed"].flatMap(kind => {
-        const event = ["confirmation", "waitlist", "reminder"].includes(kind);
-        return (event ? [true, false] : [true]).map(async isCaptain => {
-          const person = { ...details, isCaptain, name: isCaptain ? "Ana" : "Mihai", email: isCaptain ? "ana@example.com" : "mihai@example.com" };
-          const raw = await storage.readContent<import("./email.js").EmailCopy>(`email:${language}:${kind}:${!isCaptain}`);
-          const copy = await emailCopy(storage, kind, language, kind === "password-reset" ? {} : kind === "welcome" ? { name: person.name } : person, raw ?? { subject: "", message: "" });
-          const audience = kind === "password-reset" ? "Titularul contului (cod demonstrativ)" : kind === "welcome" ? "Titularul contului nou" : kind === "games-completed" ? "Fiecare membru al echipei" : isCaptain ? "Căpitan / contact fără cont" : "Membru cu cont";
-          const payload = kind === "password-reset" ? buildPasswordResetEmail(person.email, "123456", language, copy)
-            : kind === "welcome" ? buildWelcomeEmail({ ...person, createdAt: new Date(), copy })
-            : kind === "games-completed" ? buildGamesCompletedEmail({ ...person, copy })
-            : buildEventEmail(kind as import("./email.js").EmailKind, { ...person, copy });
-          return { kind, audience, member: !isCaptain, raw, payload };
-        });
+      const special = req.query.special === "true" ? { name: "Quiz special", venue: "Sala Exemplu", address: "Strada Exemplu 1, Cluj-Napoca", feeLabel: "15 lei / persoană · cash sau card", slug: "exemplu" } : undefined;
+      const variants = mailKinds.flatMap(kind => {
+        const roles = bookingKinds.some(k => k === kind) && kind !== "owner" ? [true, false] : [true];
+        const states = ["headcount", "rescheduled", "owner", "event-cancelled"].includes(kind) ? [false, true] : [kind === "waitlist" || kind === "withdrawn"];
+        return states.flatMap(waiting => roles.map(isCaptain => ({ kind, waiting, isCaptain })));
+      });
+      const templates = await Promise.all(variants.map(async ({ kind, isCaptain, waiting }) => {
+        const organizer = kind.endsWith("-admin");
+        const lang = organizer ? "ro" : language;
+        const person = { ...details, language: lang, isCaptain, waiting, name: isCaptain ? "Ana" : "Mihai", email: isCaptain ? "ana@example.com" : "mihai@example.com" };
+        const raw = await storage.readContent<import("./email.js").EmailCopy>(`email:${lang}:${kind}:${!isCaptain}`);
+        const copy = await emailCopy(storage, kind, lang, kind === "password-reset" ? {} : kind === "welcome" ? { name: person.name } : { ...person, venueName: special?.venue ?? details.venue.name }, raw ?? { subject: "", message: "" });
+        const audience = organizer ? "Organizator · RO" : kind === "password-reset" ? "Titularul contului (cod demonstrativ)" : kind === "welcome" ? "Titularul contului nou" : kind === "games-completed" ? "Fiecare membru al echipei" :
+          (isCaptain ? "Căpitan / contact fără cont" : "Membru cu cont") + (waiting ? " · în așteptare" : "");
+        const payload = kind === "password-reset" ? buildPasswordResetEmail(person.email, "123456", lang, copy)
+          : kind === "welcome" ? buildWelcomeEmail({ ...person, createdAt: new Date(), copy })
+            : kind === "games-completed" ? buildGamesCompletedEmail({ ...person, solvers: ["Ana", "Dan", "Ana", "", "Mihai"], copy })
+              : kind === "waitlist-admin" || kind === "promotion-admin" ? buildWaitlistAlert(person.teamName, 4, person.eventDate, special?.name ?? "Ediția 5", kind === "promotion-admin" ? { occupied: 12, remaining: 2, late: req.query.late === "true" } : undefined, copy)
+                : buildEventEmail(kind, {
+                  ...person, copy, customEvent: special, games: req.query.games !== "false", manageUrl: req.query.late === "true" ? undefined : "#demonstratie", oldCount: kind === "headcount" ? 2 : undefined,
+                  oldDetails: kind === "rescheduled" ? "12 mai, 20:00 · Locația anterioară" : undefined
+                });
+        return { kind, audience, member: !isCaptain, raw, payload };
       }));
       res.set("Cache-Control", "no-store");
       res.json({ from: FROM_EMAIL, provider: "Resend", configured: !!process.env.RESEND_API_KEY, templates,
@@ -702,9 +714,11 @@ export async function registerRoutes(
       const existing = await storage.getRegistration(req.params.id);
       const updated = existing ? await storage.withEditionMutation(existing.editionId, async source => {
         if (data.teamName && (await source.getRegistrations(existing.editionId)).some(item => item.id !== existing.id && item.teamName.trim().toLowerCase() === data.teamName!.trim().toLowerCase())) throw new Error("DUPLICATE_REGISTRATION");
-        return source.updateRegistration(req.params.id, data);
+        const current = await source.getRegistration(req.params.id);
+        return current ? editBooking(source, current, data) : undefined;
       }) : undefined;
       if (!updated) return res.status(404).json({ message: "Înregistrare negăsită" });
+      await notifications.flush(updated.editionId);
       res.json(updated);
     } catch (err) {
       if (err instanceof ZodError) return res.status(400).json({ message: fromZodError(err).message });
@@ -716,7 +730,9 @@ export async function registerRoutes(
   // Delete a registration (remove a team from an edition)
   app.delete("/api/admin/registrations/:id", checkAuth, async (req, res) => {
     try {
-      const ok = await storage.deleteRegistration(req.params.id);
+      const edition = await removeBooking(storage, req.params.id);
+      if (edition) await notifications.flush(edition);
+      const ok = !!edition;
       res.json({ ok });
     } catch (err) {
       if (err instanceof ZodError) return res.status(400).json({ message: fromZodError(err).message });
@@ -753,6 +769,7 @@ export async function registerRoutes(
   app.delete("/api/admin/teams/:id", checkAuth, async (req, res) => {
     try {
       const ok = await teamService.delete(req.params.id);
+      await notifications.flush();
       res.json({ ok });
     } catch (err) {
       if (err instanceof ZodError) return res.status(400).json({ message: fromZodError(err).message });

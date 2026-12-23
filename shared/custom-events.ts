@@ -68,6 +68,7 @@ export interface CustomEventPublicResponse {
   registrationClosed: boolean;
 }
 export interface CustomEventAdminView extends CustomEventView {
+  cancelled?: boolean;
   confirmedCount: number;
   waitlistCount: number;
   registrations: { id: string; teamName: string; captainName: string; email: string; phoneNumber: string | null; memberCount: number; teamId: string | null; status: "CONFIRMED" | "WAITLISTED"; registeredAt: string }[];

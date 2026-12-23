@@ -36,6 +36,13 @@ test("API requires real sessions, protects teams, excludes passwords, and revoke
   assert.equal((await request("/api/auth/me", "GET", undefined, undefined, { "x-user-id": "usr_vlad_leader" })).status, 401);
   assert.equal((await request("/api/admin/users", "GET", undefined, undefined, { "x-admin-password": "unconfigured-admin-password" })).status, 401);
   assert.equal((await request("/api/cron/notifications")).status, 401);
+  process.env.CRON_SECRET = "fixture-secret";
+  try {
+    assert.equal((await request("/api/cron/notifications", "GET", undefined, undefined, { authorization:"Bearer incorrect" })).status, 401);
+    const localCheck=await request("/api/cron/notifications","GET",undefined,undefined,{authorization:"Bearer fixture-secret"});
+    assert.equal(localCheck.status,200);
+    assert.deepEqual(localCheck.body,{sent:0,failed:0});
+  } finally { delete process.env.CRON_SECRET; }
   const captain = await request("/api/auth/register", "POST", { name: "Ana", email: " ANA@test.example ", password: "secret123", role: "ADMIN", keepLoggedIn: true });
   assert.equal(captain.status, 201);
   assert.equal(captain.body.role, "MEMBER");

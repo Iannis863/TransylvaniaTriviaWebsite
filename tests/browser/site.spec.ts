@@ -305,11 +305,11 @@ test('waitlist signup and admin approval work; all bilingual email previews rend
     for (const language of ['Română', 'English']) {
       await page.getByRole('button', { name: language, exact: true }).click();
       const select = page.locator('select');
-      await expect(select.locator('option')).toHaveCount(10);
-      for (let i = 0; i < 9; i++) {
+      await expect(select.locator('option')).toHaveCount(32);
+      for (let i = 0; i < 31; i++) {
         await select.selectOption(`template:${i}`);
         await expect(page.frameLocator('iframe').locator('img')).toHaveAttribute('src', /email-logo\.png/);
-        await expect(page.frameLocator('iframe').locator('html')).toHaveAttribute('lang', language === 'Română' ? 'ro' : 'en');
+        await expect(page.frameLocator('iframe').locator('html')).toHaveAttribute('lang', language === 'Română' || (await select.locator('option:checked').innerText()).includes('RO') ? 'ro' : 'en');
         await expect.poll(() => page.frameLocator('iframe').locator('img').evaluate((node: HTMLImageElement) => node.complete && node.naturalWidth > 0)).toBe(true);
       }
     }

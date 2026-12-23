@@ -9,7 +9,6 @@ import { storage } from "./storage.js";
 import { customEventAdminView, customEventView, CustomEventError, saveCustomEvent, removeCustomEvent } from "./custom-events.js";
 import { notifications } from "./notifications.js";
 import { rateLimit, requireUser } from "./security.js";
-import { reminderIsDue } from "./scheduler.js";
 import { CustomEventLogoError } from "./custom-event-logo.js";
 
 function eventError(error: unknown, res: Response) {
@@ -80,16 +79,8 @@ export function registerCustomEventRoutes(app: Express, checkAuth: RequestHandle
         // The event transaction rechecks publication, opening, date, and capacity.
         registration = await storage.createRegistrationWithinCapacity(data, event.maxTeams);
       }
-      let emailStatus = "pending";
-      try {
-        await notifications.queue(registration, registration.status === "WAITLISTED" ? "waitlist" : "confirmation");
-        if (registration.status === "WAITLISTED") await storage.markWaitlistQueued(registration.id);
-        else await storage.markConfirmationQueued(registration.id);
-        if (reminderIsDue(registration)) await notifications.queue(registration, "reminder");
-        const result = await notifications.deliver(registration.id);
-        if (await notifications.reminderComplete(registration.id)) await storage.markReminderSent(registration.id);
-        emailStatus = result.failed === 0 && result.sent > 0 ? "sent" : "pending";
-      } catch (error) { console.error("Custom event notification failed", error); }
+      const delivery=await notifications.flush(registration.editionId);
+      const emailStatus=delivery && delivery.failed===0 && delivery.sent>0 ? "sent" : "pending";
       res.status(201).json({ ...registration, emailStatus, ...await confirmationContext(registration) });
     } catch (error) { eventError(error, res); }
   });

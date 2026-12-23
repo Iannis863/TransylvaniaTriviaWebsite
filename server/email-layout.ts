@@ -46,7 +46,7 @@ export function brandedEmail({ title, label, preheader, body, footer, language =
         </td></tr>
         <tr><td style="padding:28px 24px 12px;">
           <p style="margin:0 0 12px;font-size:11px;line-height:18px;font-weight:bold;letter-spacing:2px;color:#d8adf4;">${emailText(label, "#d8adf4")}</p>
-          <h1 style="margin:0;font-family:Georgia,'Times New Roman',serif;font-size:30px;line-height:38px;font-weight:bold;color:#ffc30b;">${emailText(title, "#ffc30b")}</h1>
+          <h1 style="margin:0;font-family:Georgia,'Times New Roman',serif;font-size:30px;line-height:38px;overflow-wrap:anywhere;word-break:break-word;font-weight:bold;color:#ffc30b;">${emailText(title, "#ffc30b")}</h1>
         </td></tr>
         <tr><td style="padding:4px 24px 28px;font-size:16px;line-height:26px;color:#f5eefb;overflow-wrap:anywhere;">${body}</td></tr>
         <tr><td class="email-bg-0d0616" style="padding:20px 24px;border-top:1px solid #44215c;background-color:#0d0616;border-radius:0 0 15px 15px;">

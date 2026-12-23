@@ -78,7 +78,7 @@ Guests register with contact details. A signed-in team captain can instead regis
 
 In **Capacitatea sezonului**, set three capacities and the confirmed-team counts that unlock the second and third stages. The defaults are 10 places, 12 at nine teams and 15 at eleven. Existing and future editions inherit changes unless set to custom thresholds or a fixed capacity. Select **Preia valorile sezonului** to restore inheritance. Saving a policy recalculates capacity without displacing confirmed teams. Before these controls existed, stored limits other than 10, 12 and 15 are treated as manual overrides.
 
-New registrations respect the existing queue even if a place opens. **Acceptă echipa** confirms a waiting team and increases capacity when needed. Each waitlisted registration queues a single organizer alert from and to `contact@transilvaniatrivia.ro` with the team, event, date and admin link. The organizer alert uses the existing email delivery queue and retries only while the team is waiting. Public responses expose confirmed team information without contact details.
+When a table opens, the oldest eligible waiting entry for that edition is promoted automatically. Changing headcount keeps the table and queue timestamp. Withdrawing a waiting entry releases no table. **Acceptă echipa** confirms a waiting team and increases capacity when needed. Each waitlisted registration queues a single organizer alert from and to `contact@transilvaniatrivia.ro` with the team, event, date and admin link. The organizer alert uses the existing email delivery queue and retries only while the team is waiting. Public responses expose confirmed team information without contact details.
 
 ### Weekly games and secret clue
 
@@ -98,7 +98,7 @@ Separate leaderboard identities support teams that do not have website accounts.
 
 ### Custom events and collaborator logos
 
-The custom-event editor controls the name, URL slug, headline, subtitle, Romanian date/time, venue/address, fee label, publication, registration opening, team capacity, three prizes, and optional collaborator name/logo. Custom events use their own registration scope (`event:<id>`), independently of weekly editions. Capacity changes when an administrator edits it or explicitly approves a waiting team at full capacity. Registered events cannot be deleted; unpublish them to remove public access while retaining bookings.
+The custom-event editor controls the name, URL slug, headline, subtitle, Romanian date/time, venue/address, fee label, publication, registration opening, team capacity, three prizes, and optional collaborator name/logo. Custom events use their own registration scope (`event:<id>`), independently of weekly editions. Capacity changes when an administrator edits it or explicitly approves a waiting team at full capacity. Unpublishing pauses public access and mail. Explicit cancellation stops promotion and sends a cancellation notice to each affected recipient.
 
 The custom page contains the brand/collaborator logos, authored event details, registration form, confirmed teams, prizes, and a main-site link. It does not include the weekly games or seasonal jackpot.
 
@@ -110,9 +110,9 @@ Player authentication uses server-side `express-session` sessions: HttpOnly, Sam
 
 Administrator access uses a **separate persisted credential**, checked through `X-Admin-Password`. It is independent of player roles and the old `ADMIN_PASSWORD` environment variable. Database initialization seeds the configured bootstrap hash in `server/admin-credential.ts` only when the dedicated credential is missing; existing credentials are preserved. The disposable preview explicitly substitutes its own local password.
 
-Emails include welcome, reset-code, confirmed/waiting registration, reminders, and current-week game-completion messages. Linked-team mail resolves actual team members with individual greetings; guests notify the submitted contact. Registration messages follow the signup language, while welcome/game-completion messages follow each recipient's account language. Delivery records are durable in production, with leases, retry state, relevance checks, and provider idempotency keys. Missing Resend credentials or failed requests leave queued messages pending; provider acceptance does not prove inbox delivery.
+See the [G2 technical report and operations guide](docs/reservations-and-email.md) for all 15 mail types, private booking access, migration, audit queries and scheduler recovery. **Emailuri** shows preview variants, saved overrides, permitted variables and provider acceptance history. The queue retains redacted copies. Private booking links go only to the current captain or the guest contact.
 
-Weekly reminders become eligible after noon Bucharest time on event day; custom-event reminders use the preceding 24-hour window. A long-running server checks mail every five minutes. Vercel calls `/api/cron/notifications` at **10:00 UTC daily**, as configured in `vercel.json`; `CRON_SECRET` protects the endpoint. Daily cron means a failed run may need a manual retry before the event. The admin email section previews messages and shows delivery state. Edit the subject and introduction per template, audience and interface language. Use `{name}` and `{team}` where shown. Saving blank fields restores the defaults. Previewing sends no mail.
+Weekly and special events use the same Europe/Bucharest schedule. Confirmations and promotions go immediately. A separate reminder is eligible on event day from noon until start for bookings confirmed before noon. A long-running Node server checks every five minutes. Vercel has one daily check at 10:00 UTC. Configure the protected external check described in the report for faster retries.
 
 ## Project layout and component guide
 

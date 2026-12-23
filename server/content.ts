@@ -1,3 +1,4 @@
+import { bookingKinds, mailKinds, variables } from "../shared/mail.js";
 import { z } from "zod";
 import type { Express, RequestHandler } from "express";
 import { getWeeklyGameData, type WeeklyGameData } from "../client/src/lib/weeklyGames.js";
@@ -67,10 +68,14 @@ export function registerContent(app: Express, checkAuth: RequestHandler) {
     }
   });
   app.put("/api/admin/emails", checkAuth, async (req, res) => {
-    const input = z.object({ kind: z.enum(["welcome","games-completed","password-reset","confirmation","waitlist","reminder"]),
+    const input = z.object({ kind: z.enum(mailKinds),
       language, member: z.boolean(), subject: z.string().trim().max(180).regex(/^[^\r\n]*$/), message: z.string().trim().max(3000) }).safeParse(req.body);
     if (!input.success) return void res.status(400).json({ message: "Date invalide." });
     const { kind, language: lang, member, subject, message } = input.data;
+    if((kind.endsWith("-admin") && lang!=="ro") || (member && !bookingKinds.some(k=>k===kind && k!=="owner")) ||
+      [...(subject+message).matchAll(/\{(\w+)\}/g)].some(match=>!variables(kind).includes(match[1]))) {
+      return void res.status(400).json({message:"Verifică variabilele și destinatarul."});
+    }
     await storage.writeContent(`email:${lang}:${kind}:${member}`, { subject, message });
     res.json({ ok: true });
   });

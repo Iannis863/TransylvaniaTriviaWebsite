@@ -1,5 +1,6 @@
 import type { LeaderboardIdentity, LeaderboardSeason } from "../shared/leaderboard.js";
 import type { CustomEvent } from "../shared/custom-events.js";
+import type { Delivery } from "./booking-mail.js";
 import { bookTeam, approveTeam } from "./booking.js";
 import { 
   type GameActivity, gameActivity, type Acquisition, teamAcquisitions, type User, type InsertUser,
@@ -7,7 +8,7 @@ import {
   type Registration, type InsertRegistration, 
   type WeeklyPuzzleProgress, type InsertPuzzleProgress,
   type PasswordResetCode,
-  users, teams, registrations, weeklyPuzzleProgress, passwordResetCodes, adminCredentials, leaderboardIdentities, leaderboardSeasons, customEvents
+  emailDeliveries, users, teams, registrations, weeklyPuzzleProgress, passwordResetCodes, adminCredentials, leaderboardIdentities, leaderboardSeasons, customEvents
 } from "../shared/schema.js";
 import { getCurrentOrNextEdition } from "../shared/schedule.js";
 import { db, pool } from "./db.js";
@@ -63,6 +64,9 @@ export interface IStorage {
   getAllTeams(): Promise<Team[]>;
 
   withEditionMutation<T>(editionId: string | string[], operation: (source: IStorage) => Promise<T>): Promise<T>;
+  memoryMail?: Map<string, Delivery>;
+  stageMail(item: Delivery): Promise<void>;
+  invalidateMail(id: string, kinds?: string[]): Promise<void>;
   getRegistration(id: string): Promise<Registration | undefined>;
   confirmRegistration(id: string): Promise<Registration | undefined>;
   approveRegistration(id: string): Promise<Registration | undefined>;
@@ -93,7 +97,7 @@ export interface IStorage {
   resetPuzzleProgress(teamId: string, editionId: string): Promise<void>;
 
   // ── Admin Operations ──────────────────────────────────────────────────────
-  updateRegistration(id: string, data: Partial<Pick<Registration, "teamName" | "captainName" | "memberCount" | "email" | "phoneNumber">>): Promise<Registration | undefined>;
+  updateRegistration(id: string, data: Partial<Pick<Registration, "accessEpoch" | "teamName" | "captainName" | "memberCount" | "email" | "phoneNumber">>): Promise<Registration | undefined>;
   updateTeam(id: string, data: Partial<Pick<Team, "name" | "tagline" | "score" | "leaderId">>): Promise<Team | undefined>;
   deleteTeam(id: string): Promise<boolean>;
   getEditionCapacityOverride(editionId: string): Promise<number | undefined>;
@@ -121,8 +125,16 @@ export class MemStorage implements IStorage {
   }
   async deleteCustomEvent(id: string) { return this.customEvents.delete(id); }
   async rescheduleCustomRegistrations(editionId: string, eventDate: Date) {
+    for (const item of this.memoryMail.values()) if (item.registrationId && this.registrations.get(item.registrationId)?.editionId === editionId &&
+      !item.sentAt && !item.cancelledAt && item.kind.endsWith("-admin")) {
+      item.eventDate = eventDate;
+      if (item.context) delete item.context.revision;
+    }
     for (const registration of Array.from(this.registrations.values())) {
-      if (registration.editionId === editionId) Object.assign(registration, { eventDate, reminderSent: false, confirmationQueued: false, waitlistQueued: false });
+      if (registration.editionId === editionId) Object.assign(registration, {
+        eventDate, reminderSent: false, bookingVersion: registration.bookingVersion + 1,
+        scheduleRevision: registration.scheduleRevision + 1, accessEpoch: registration.accessEpoch + 1
+      });
     }
   }
   private leaderboardIdentities = new Map<string, LeaderboardIdentity>();
@@ -183,6 +195,16 @@ export class MemStorage implements IStorage {
   async readContent<T>(key: string) { return structuredClone(this.content.get(key)) as T | undefined; }
   async writeContent(key: string, value: unknown) { this.content.set(key, structuredClone(value)); }
   private editionClues = new Map<string, string>();
+  memoryMail = new Map<string, Delivery>();
+  async stageMail(item: Delivery) {
+    const key = [item.scopeKey, item.kind, item.email].join(":");
+    if (!this.memoryMail.has(key)) this.memoryMail.set(key, item);
+  }
+  async invalidateMail(id: string, kinds?: string[]) {
+    for (const mail of this.memoryMail.values()) {
+      if (mail.registrationId === id && !mail.sentAt && (!kinds || kinds.includes(mail.kind))) mail.cancelledAt = new Date();
+    }
+  }
   private bookingMutation: Promise<unknown> = Promise.resolve();
   private editionCapacityOverrides: Map<string, number> = new Map();
 
@@ -315,7 +337,7 @@ export class MemStorage implements IStorage {
     for (const reg of initialRegistrations) {
       const id = randomUUID();
       this.registrations.set(id, {
-        id,
+        id, bookingVersion: 1, scheduleRevision: 0, accessEpoch: 0, confirmedAt: null,
         teamId: reg.teamId || null,
         editionId: reg.editionId,
         teamName: reg.teamName,
@@ -471,7 +493,7 @@ export class MemStorage implements IStorage {
   async createRegistration(registration: InsertRegistration): Promise<Registration> {
     const id = randomUUID();
     const newReg: Registration = {
-      id,
+      id, bookingVersion: 1, scheduleRevision: 0, accessEpoch: 0, confirmedAt: null,
       teamId: registration.teamId || null,
       editionId: registration.editionId,
       teamName: registration.teamName,
@@ -492,7 +514,22 @@ export class MemStorage implements IStorage {
   }
 
   async withEditionMutation<T>(_editionId: string | string[], operation: (source: IStorage) => Promise<T>): Promise<T> {
-    const result = this.bookingMutation.then(() => operation(this));
+    const result = this.bookingMutation.then(async () => {
+      const before = structuredClone({
+        registrations: this.registrations, mail: this.memoryMail, content: this.content,
+        capacity: this.editionCapacityOverrides, events: this.customEvents
+      });
+      try { return await operation(this); }
+      catch (error) {
+        this.registrations = before.registrations;
+        this.memoryMail.clear();
+        before.mail.forEach((v, k) => this.memoryMail.set(k, v));
+        this.content = before.content;
+        this.editionCapacityOverrides = before.capacity;
+        this.customEvents = before.events;
+        throw error;
+      }
+    });
     this.bookingMutation = result.catch(() => undefined);
     return result;
   }
@@ -500,7 +537,7 @@ export class MemStorage implements IStorage {
   async confirmRegistration(id: string) {
     const reg = this.registrations.get(id);
     if (!reg) return undefined;
-    const result: Registration = { ...reg, status: "CONFIRMED", confirmationQueued: false };
+    const result: Registration = { ...reg, status: "CONFIRMED", confirmedAt: new Date(), confirmationQueued: true, bookingVersion: reg.bookingVersion + 1 };
     this.registrations.set(id, result);
     return result;
   }
@@ -516,7 +553,7 @@ export class MemStorage implements IStorage {
   async getEditionClues() { return new Map(this.editionClues); }
   async setEditionClue(id: string, clue: string) { this.editionClues.set(id, clue); }
   async createRegistrationWithinCapacity(registration: InsertRegistration, capacity: number): Promise<Registration> {
-    return this.withEditionMutation(registration.editionId, source => bookTeam(source, registration, capacity));
+    return this.withEditionMutation([registration.editionId, "website"], source => bookTeam(source, registration, capacity));
   }
   async markConfirmationQueued(id: string): Promise<void> {
     const reg = this.registrations.get(id);
@@ -578,10 +615,10 @@ export class MemStorage implements IStorage {
 
   // ── Admin Operations ───────────────────────────────────────────────────────
 
-  async updateRegistration(id: string, data: Partial<Pick<Registration, "teamName" | "captainName" | "memberCount" | "email" | "phoneNumber">>): Promise<Registration | undefined> {
+  async updateRegistration(id: string, data: Partial<Pick<Registration, "accessEpoch" | "teamName" | "captainName" | "memberCount" | "email" | "phoneNumber">>): Promise<Registration | undefined> {
     const reg = this.registrations.get(id);
     if (!reg) return undefined;
-    const updated = { ...reg, ...data };
+    const updated = { ...reg, ...data, bookingVersion: reg.bookingVersion + 1 };
     this.registrations.set(id, updated);
     return updated;
   }
@@ -724,7 +761,13 @@ export class DatabaseStorage implements IStorage {
     return (await this.database.delete(customEvents).where(eq(customEvents.id, id)).returning()).length > 0;
   }
   async rescheduleCustomRegistrations(editionId: string, eventDate: Date): Promise<void> {
-    await this.database.update(registrations).set({ eventDate, reminderSent: false, confirmationQueued: false, waitlistQueued: false }).where(eq(registrations.editionId, editionId));
+    await this.database.execute(sql`UPDATE app_email_deliveries SET event_date=${eventDate},context=context-'revision'
+      WHERE registration_id IN (SELECT id FROM app_registrations WHERE edition_id=${editionId})
+      AND kind IN ('waitlist-admin','promotion-admin') AND sent_at IS NULL AND cancelled_at IS NULL`);
+    await this.database.update(registrations).set({
+      eventDate, reminderSent: false, bookingVersion: sql`booking_version + 1`,
+      scheduleRevision: sql`schedule_revision + 1`, accessEpoch: sql`access_epoch + 1`
+    }).where(eq(registrations.editionId, editionId));
   }
   async getLeaderboardIdentities(): Promise<LeaderboardIdentity[]> { return this.database.select().from(leaderboardIdentities); }
   async getLeaderboardSeasons(): Promise<LeaderboardSeason[]> { return this.database.select().from(leaderboardSeasons); }
@@ -735,6 +778,14 @@ export class DatabaseStorage implements IStorage {
     await this.database.insert(leaderboardSeasons).values(season).onConflictDoUpdate({ target: leaderboardSeasons.id, set: { data: season.data, updatedAt: season.updatedAt } });
   }
   constructor(private database: any = db) {}
+  async stageMail(item: Delivery) {
+    await this.database.insert(emailDeliveries).values(item).onConflictDoNothing();
+  }
+  async invalidateMail(id: string, kinds?: string[]) {
+    await this.database.update(emailDeliveries).set({ cancelledAt: new Date(), lockedUntil: null })
+      .where(and(eq(emailDeliveries.registrationId, id), isNull(emailDeliveries.sentAt),
+        kinds ? sql`${emailDeliveries.kind} IN (${sql.join(kinds.map(kind => sql`${kind}`), sql`, `)})` : undefined));
+  }
 
   async recordActivity(row: GameActivity) {
     await this.database.insert(gameActivity).values(row).onConflictDoUpdate({
@@ -881,7 +932,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   async createRegistration(registration: InsertRegistration): Promise<Registration> {
-    const [result] = await this.database.insert(registrations).values(registration).returning();
+    const [result] = await this.database.insert(registrations).values({ ...registration, confirmedAt: registration.status === "WAITLISTED" ? null : new Date() }).returning();
     return result;
   }
 
@@ -902,7 +953,7 @@ export class DatabaseStorage implements IStorage {
     return result;
   }
   async confirmRegistration(id: string): Promise<Registration | undefined> {
-    const [result] = await this.database.update(registrations).set({ status: "CONFIRMED", confirmationQueued: false }).where(eq(registrations.id, id)).returning();
+    const [result] = await this.database.update(registrations).set({ status: "CONFIRMED", confirmedAt: new Date(), confirmationQueued: true, bookingVersion: sql`booking_version + 1` }).where(eq(registrations.id, id)).returning();
     return result;
   }
   async approveRegistration(id: string) {
@@ -938,13 +989,15 @@ export class DatabaseStorage implements IStorage {
     await this.database.execute(sql`INSERT INTO app_edition_clues (edition_id, clue) VALUES (${id}, ${clue}) ON CONFLICT (edition_id) DO UPDATE SET clue = EXCLUDED.clue`);
   }
   async createRegistrationWithinCapacity(registration: InsertRegistration, capacity: number): Promise<Registration> {
-    return this.withEditionMutation(registration.editionId, source => bookTeam(source, registration, capacity));
+    return this.withEditionMutation([registration.editionId, "website"], source => bookTeam(source, registration, capacity));
   }
   async markConfirmationQueued(id: string): Promise<void> {
     await this.database.update(registrations).set({ confirmationQueued: true }).where(eq(registrations.id, id));
   }
 
   async deleteRegistration(id: string): Promise<boolean> {
+    // Detach the audit trail before the legacy cascading foreign key fires.
+    await this.database.update(emailDeliveries).set({ registrationId: null }).where(eq(emailDeliveries.registrationId, id));
     const result = await this.database.delete(registrations).where(eq(registrations.id, id)).returning();
     return result.length > 0;
   }
@@ -995,8 +1048,8 @@ export class DatabaseStorage implements IStorage {
 
   // ── Admin Operations ───────────────────────────────────────────────────────
 
-  async updateRegistration(id: string, data: Partial<Pick<Registration, "teamName" | "captainName" | "memberCount" | "email" | "phoneNumber">>): Promise<Registration | undefined> {
-    const [result] = await this.database.update(registrations).set(data).where(eq(registrations.id, id)).returning();
+  async updateRegistration(id: string, data: Partial<Pick<Registration, "accessEpoch" | "teamName" | "captainName" | "memberCount" | "email" | "phoneNumber">>): Promise<Registration | undefined> {
+    const [result] = await this.database.update(registrations).set({ ...data, bookingVersion: sql`booking_version + 1` }).where(eq(registrations.id, id)).returning();
     return result;
   }
 

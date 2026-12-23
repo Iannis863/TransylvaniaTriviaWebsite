@@ -116,7 +116,7 @@ test("custom capacity only grows on approval or edit and stays isolated from wee
   assert.equal((await source.getCustomEvent(event.id))?.maxTeams, 11);
   await assert.rejects(saveCustomEvent(source, input({ maxTeams: 9 }), event.id), /Capacitatea/);
   await saveCustomEvent(source, input({ maxTeams: 16 }), event.id);
-  assert.equal((await source.getRegistrations(key)).filter(item => item.status === "CONFIRMED").length, 11, "Increasing capacity requires explicit waitlist approval");
+  assert.equal((await source.getRegistrations(key)).filter(item => item.status === "CONFIRMED").length, 16, "Increasing capacity automatically fills five extra tables");
   await Promise.all(registrations.filter(item => item.status === "WAITLISTED").map(item => source.approveRegistration(item.id)));
   assert.equal((await source.getRegistrations(key)).filter(item => item.status === "CONFIRMED").length, 20);
   assert.equal((await source.getCustomEvent(event.id))?.maxTeams, 20);
@@ -142,7 +142,7 @@ test("custom lifecycle protects slugs, prevents closed signups, preserves regist
   assert.equal(rescheduled.createdAt.toISOString(), published.createdAt.toISOString());
   assert.equal((await source.getRegistration(registration.id))?.eventDate?.toISOString(), rescheduled.eventDate.toISOString());
   assert.equal((await source.getRegistration(registration.id))?.reminderSent, false);
-  assert.equal((await source.getRegistration(registration.id))?.confirmationQueued, false);
+  assert.equal((await source.getRegistration(registration.id))?.confirmationQueued, true);
   await saveCustomEvent(source, input({ registrationOpen: false }), draft.id);
   await assert.rejects(source.createRegistrationWithinCapacity(signup(key, "Closed team"), 10), /EVENT_CLOSED/);
   await saveCustomEvent(source, input({ eventDate: "2026-10-01T08:00:00Z" }), draft.id);
@@ -166,7 +166,8 @@ test("custom emails reflect current details, pause unpublished events, and issue
   assert.equal((await service.listDeliveries())[0].cancelledAt, null, "Unpublishing pauses rather than destroys mail");
   await saveCustomEvent(source, input({ venue: "Updated Hall", address: "New address", feeLabel: "Free", slug: "renamed" }), event.id);
   await service.deliver(registration.id);
-  assert.equal(sent.length, 1);
+  assert.equal(sent.length, 2);
+  assert.match(sent[1].text,/Updated Hall/);
   assert.match(sent[0].text, /Hermes.*\n.*25 December 2026 at 10:00/s);
   assert.match(sent[0].text, /Updated Hall · New address/);
   assert.match(sent[0].text, /Entry fee: Free/);
@@ -174,28 +175,21 @@ test("custom emails reflect current details, pause unpublished events, and issue
   assert.ok(!sent[0].html.includes("<script>"));
   assert.ok(!sent[0].text.includes("Insomnia") && !sent[0].text.includes("10 LEI"));
   assert.equal(reminderIsDue(registration, new Date("2026-12-24T07:59:59Z")), false);
-  assert.equal(reminderIsDue(registration, new Date("2026-12-24T08:00:00Z")), true, "Morning events can receive reminders via a daily cron");
-  await service.queue(registration, "reminder");
-  await service.deliver(registration.id, new Date("2026-12-25T05:00:00Z"));
-  assert.equal(await service.reminderComplete(registration.id), true);
-  await saveCustomEvent(source, input({ eventDate: "2026-12-26T08:00:00Z" }), event.id);
-  await service.refreshCustomEvent(event.id);
-  assert.equal(await service.reminderComplete(registration.id), false, "An old sent reminder cannot suppress a rescheduled event reminder");
-  const updated = (await source.getRegistration(registration.id))!;
-  await service.queue(updated, "reminder");
-  await service.deliver(registration.id, new Date("2026-12-26T05:00:00Z"));
-  assert.equal(sent.filter(item => item.subject.startsWith("See you at the event")).length, 2);
-  assert.match(sent.at(-1)!.text, /26 December 2026 at 10:00/);
-  await saveCustomEvent(source, input(), event.id);
-  await service.refreshCustomEvent(event.id);
-  assert.equal(await service.reminderComplete(registration.id), false);
-  await service.queue((await source.getRegistration(registration.id))!, "reminder");
-  await service.deliver(registration.id, new Date("2026-12-25T05:00:00Z"));
-  assert.equal(sent.filter(item => item.subject.startsWith("See you at the event")).length, 3, "A→B→A dates produce a distinct, fresh reminder");
-  await saveCustomEvent(source, input({ eventDate: "2026-12-27T08:00:00Z" }), event.id);
-  await service.queue(registration, "confirmation");
-  const latest = (await service.listDeliveries()).filter(item => item.kind === "confirmation").at(0)!;
-  assert.equal(latest.eventDate.toISOString(), "2026-12-27T08:00:00.000Z", "Queuing from a stale signup snapshot uses the event's authoritative date");
+  assert.equal(reminderIsDue(registration, new Date("2026-12-24T08:00:00Z")), false, "No prior-day reminder");
+  assert.equal(reminderIsDue(registration, new Date("2026-12-25T07:59:59Z")), false, "Morning event precedes noon");
+  for(const day of [26,27,26]){
+    await saveCustomEvent(source,input({eventDate:`2026-12-${day}T18:00:00Z`}),event.id);
+    await service.refreshCustomEvent(event.id);
+    const current=(await source.getRegistration(registration.id))!;
+    assert.equal(await service.reminderComplete(registration.id),false);
+    const now=new Date(`2026-12-${day}T10:00:00Z`);
+    assert.equal(reminderIsDue(current,now),true);
+    await service.queue(current,"reminder",now);
+    await service.deliver(current.id,now);
+    assert.equal(await service.reminderComplete(current.id),true);
+    assert.match(sent.at(-1)!.text,new RegExp(day+" December 2026 at 20:00"));
+  }
+  assert.equal(sent.filter(item=>item.subject.startsWith("See you tonight")).length,3);
 });
 
 test("custom APIs enforce authorization, publication/privacy, fixed approval capacity and captain ownership", async t => {
@@ -267,6 +261,16 @@ test("custom APIs enforce authorization, publication/privacy, fixed approval cap
   assert.equal((await request("/api/registrations/active?editionId=" + encodeURIComponent(key))).status, 404);
   const owned = await request("/api/admin/custom-events", "GET", undefined, admin);
   const ownedEvent = owned.body.find((item: { id: string }) => item.id === id);
+  assert.equal((await request("/api/teams/me/registrations","GET",undefined,captainSession)).body[0].status,"WAITLISTED");
+  for (let attempt=0;attempt<2;attempt++) {
+    assert.equal((await request("/api/admin/editions/"+key+"/cancel","POST",{confirm:key},admin)).status,200);
+  }
+  assert.equal((await request("/api/teams/me/registrations","GET",undefined,captainSession)).body[0].status,"CANCELLED");
+  assert.equal((await request("/api/admin/custom-events/"+id,"PATCH",input(),admin)).status,409);
+  const notices=(await new NotificationService(storage,async()=>({success:true}),null).listDeliveries())
+    .filter(row=>row.context?.editionId===key && row.kind==="event-cancelled");
+  assert.equal(notices.length,4,"Two guests plus captain and member receive cancellation receipts");
+  assert.ok(notices.every(d=>!d.payload.text.includes("rezervare#")));
   assert.equal(ownedEvent.registrations.length, 3); assert.ok(ownedEvent.registrations.some((item: any) => item.email === "captain@custom.example"));
 });
 
@@ -289,5 +293,5 @@ test("special-event organizer alerts follow a pending date change and are sent o
   assert.equal(alerts.length, 1);
   assert.match(alerts[0].text, /Hermes.*26/);
   assert.match(alerts[0].html, /Second &amp; Third/);
-  assert.equal(sent.filter(message => message.to === "ana@example.com").length, 2);
+  assert.equal(sent.filter(message => message.to === "ana@example.com" && message.text.includes("Second & Third")).length, 2);
 });

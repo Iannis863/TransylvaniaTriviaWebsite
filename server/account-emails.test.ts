@@ -47,8 +47,8 @@ test("welcome and completion emails localize copy, escape names, link to the rig
     assert.match(completion.html, /A &lt;img src=x&gt;/);
   }
   const event = buildEventEmail("confirmation", { email: "a@example.com", name: "Ana", teamName: "Team", memberCount: 4, eventDate: now, isCaptain: true });
-  assert.equal((event.html.match(/border-bottom:1px solid #38204e/g) ?? []).length, 3, "Only internal detail rows have separators");
-  assert.equal((buildWelcomeEmail({ email: "a@example.com", name: "Ana", createdAt: now }).html.match(/border-bottom:1px solid #38204e/g) ?? []).length, 2);
+  assert.equal((event.html.match(/border-bottom:1px solid #38204e/g) ?? []).length, 4, "Only internal detail rows have separators");
+  assert.equal((buildWelcomeEmail({ email: "a@example.com", name: "Ana", createdAt: now }).html.match(/border-bottom:1px solid #38204e/g) ?? []).length, 1);
 });
 
 test("welcome failures retry with the same delivery ID; concurrent calls cannot resend a success", async t => {

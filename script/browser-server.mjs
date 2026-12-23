@@ -92,5 +92,26 @@ app.post('/__test/games', async (req, res) => {
   await storage.writeContent('calendar', { seasons:[{number:1,name:'Test',startYear:2026}], editions:[edition,future] });
   res.json({ index:week.weekIndex, weekId:week.weekId });
 });
+// Only synthetic reservations created here may expose their intercepted test URL.
+app.post("/__test/booking",async(req,res)=>{
+  const { randomUUID }=await import("node:crypto");
+  const { eventHour }=await import("../server/booking-mail.ts");
+  const { saveCustomEvent }=await import("../server/custom-events.ts");
+  const { customEventInputSchema }=await import("../shared/custom-events.ts");
+  const { NotificationService }=await import("../server/notifications.ts");
+  const event=await saveCustomEvent(storage,customEventInputSchema.parse({name:"Quiz test",title:"Quiz test",
+    slug:"fixture-"+randomUUID(),venue:"CinCin",eventDate:eventHour(new Date(Date.now()+4*86400000),req.body.early?17:20).toISOString(),isPublished:true,maxTeams:1}));
+  const book=teamName=>storage.createRegistrationWithinCapacity({teamName,email:randomUUID()+"@example.test",
+    captainName:"Ana",memberCount:1,editionId:"event:"+event.id},1);
+  if(req.body.waiting) await book("Prima echipă");
+  const row=await book("Echipa <Test> "+randomUUID());
+  let token;
+  const mail=new NotificationService(storage,async payload=>{
+    if(payload.to===row.email) token=payload.text.split("/api/rezervare#")[1]?.split(/\s/)[0];
+    return {success:true};
+  },null);
+  await mail.deliver(row.id);
+  res.json({token});
+});
 serveStatic(app);
 server.listen(4177, '127.0.0.1', () => console.log('Isolated browser test server: http://127.0.0.1:4177'));

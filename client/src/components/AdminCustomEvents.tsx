@@ -188,7 +188,7 @@ export default function AdminCustomEvents({ api }: { api: AdminApi }) {
   return <div className="space-y-6">
     <div className="flex flex-wrap items-start justify-between gap-4">
       <div className="max-w-2xl"><h2 className="text-xl font-bold text-white">{t("Evenimente speciale")}</h2>
-        <p className="mt-2 text-sm leading-relaxed text-purple-300/80">{t("Creează o pagină separată pentru fiecare eveniment, cu propriile detalii și înscrieri. Echipele în așteptare sunt acceptate manual.")}</p>
+        <p className="mt-2 text-sm leading-relaxed text-purple-300/80">{t("Creează o pagină separată pentru fiecare eveniment, cu propriile detalii și înscrieri. Locurile eliberate se ocupă automat în ordinea înscrierii.")}</p>
       </div>
       <button onClick={() => openEditor()} disabled={busy} className={primaryButton}><Plus className="h-4 w-4" />{t("Creează eveniment")}</button>
     </div>
@@ -222,12 +222,18 @@ export default function AdminCustomEvents({ api }: { api: AdminApi }) {
             {event.isPublished && <button onClick={() => void copyLink(event)} className={secondaryButton} aria-label={t("Copiază linkul evenimentului")}>{copiedId === event.id ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}{copiedId === event.id ? t("Copiat") : t("Copiază linkul")}</button>}
           </div>
           <div className="flex flex-wrap gap-2">
+            {event.cancelled ? <p className="text-red-300">Eveniment anulat</p> : <>
+            {new Date(event.eventDate)>new Date() && <button className={secondaryButton+" text-red-300"} disabled={busy} onClick={()=>{
+              const id="event:"+event.id;
+              if(window.confirm("Anulezi evenimentul „"+event.name+"”? Toate echipele vor fi informate. Acțiunea este definitivă.")) void mutate(()=>api("POST","/api/admin/editions/"+id+"/cancel",{confirm:id}),"Eveniment anulat.");
+            }}>Anulează evenimentul</button>}
             <button onClick={() => openEditor(event)} disabled={busy} className={secondaryButton}><Edit2 className="h-4 w-4" />{t("Editează evenimentul")}</button>
             <button onClick={() => void mutate(() => api("PATCH", `/api/admin/custom-events/${event.id}`, { ...eventInput(event), isPublished: !event.isPublished }), event.isPublished ? "Eveniment ascuns." : "Eveniment publicat.")} disabled={busy} className={secondaryButton}>{event.isPublished ? t("Ascunde pagina") : t("Publică pagina")}</button>
             <button onClick={() => void mutate(() => api("PATCH", `/api/admin/custom-events/${event.id}`, { ...eventInput(event), registrationOpen: !event.registrationOpen }), event.registrationOpen ? "Înscrierile au fost închise." : "Înscrierile au fost deschise.")} disabled={busy || past} className={secondaryButton}>{event.registrationOpen ? t("Închide înscrierile") : t("Deschide înscrierile")}</button>
+            </>}
             {!event.registrations.length && <button onClick={() => { setError(""); setConfirm({ event }); }} disabled={busy} className={`${secondaryButton} text-red-300`}><Trash2 className="h-4 w-4" />{t("Șterge evenimentul")}</button>}
           </div>
-          <p className="text-xs leading-relaxed text-purple-300">{t("Echipele în așteptare se acceptă manual. Dacă nu mai sunt locuri, acceptarea unei echipe mărește capacitatea.")}</p>
+          <p className="text-xs leading-relaxed text-purple-300">{t("Locurile eliberate revin automat echipelor în ordinea înscrierii. Dacă nu mai sunt locuri, acceptarea unei echipe mărește capacitatea.")}</p>
           <div><h4 className="mb-3 text-sm font-semibold text-white">{t("Înscrieri la eveniment")}</h4>
             {!event.registrations.length ? <p className="text-sm text-purple-400">{t("Nicio echipă înregistrată.")}</p> : <div className="overflow-x-auto rounded-lg border border-purple-800/30" role="region" aria-label={t("Echipele evenimentului")} tabIndex={0}>
               <table className="w-full text-left text-sm"><thead className="bg-purple-950/50 text-xs text-purple-300"><tr>
@@ -237,7 +243,7 @@ export default function AdminCustomEvents({ api }: { api: AdminApi }) {
                 <td className="px-3 py-3 text-xs text-purple-300"><span className="block">{registration.email}</span>{registration.phoneNumber && <span>{registration.phoneNumber}</span>}</td>
                 <td className="px-3 py-3 text-purple-200">{registration.memberCount}</td><td className="whitespace-nowrap px-3 py-3 text-xs"><span className={registration.status === "WAITLISTED" ? "text-amber-300" : "text-emerald-300"}>{t(reservationLabels[registration.status])}</span><time className="mt-1 block text-purple-400">{new Date(registration.registeredAt).toLocaleString(locale(), { timeZone: "Europe/Bucharest" })}</time></td>
                 <td className="px-3 py-3"><div className="flex items-center justify-end gap-2">
-                  {registration.status === "WAITLISTED" && <button onClick={() => void mutate(() => api("POST", `/api/admin/registrations/${registration.id}/approve`), "Echipa a fost acceptată.")} disabled={busy || event.confirmedCount >= 1000 || past} className="whitespace-nowrap rounded-lg bg-emerald-700 px-3 py-2 text-xs text-white disabled:opacity-40">{t("Acceptă echipa")}</button>}
+                  {!event.cancelled && registration.status === "WAITLISTED" && <button onClick={() => void mutate(() => api("POST", `/api/admin/registrations/${registration.id}/approve`), "Echipa a fost acceptată.")} disabled={busy || event.confirmedCount >= 1000 || past} className="whitespace-nowrap rounded-lg bg-emerald-700 px-3 py-2 text-xs text-white disabled:opacity-40">{t("Acceptă echipa")}</button>}
                   <button onClick={() => { setFormError(""); setEditingRegistration(registration); setRegistrationDraft({ teamName: registration.teamName, captainName: registration.captainName, email: registration.email, phoneNumber: registration.phoneNumber ?? "", memberCount: registration.memberCount }); }} disabled={busy} aria-label={t("Editează înscrierea pentru {0}", [registration.teamName])} className="rounded p-2 text-purple-300 hover:text-amber-300 disabled:opacity-40"><Edit2 className="h-4 w-4" /></button>
                   <button onClick={() => { setError(""); setConfirm({ registration }); }} disabled={busy} aria-label={t("Șterge înscrierea pentru {0}", [registration.teamName])} className="rounded p-2 text-purple-300 hover:text-red-300 disabled:opacity-40"><Trash2 className="h-4 w-4" /></button>
                 </div></td>
@@ -308,7 +314,7 @@ export default function AdminCustomEvents({ api }: { api: AdminApi }) {
     </Dialog>}
     <AlertDialog open={!!confirm} onOpenChange={open => { if (!open && !busy) setConfirm(null); }}><AlertDialogContent className="border-purple-700/50 bg-[#0f041e] text-white"><AlertDialogHeader>
       <AlertDialogTitle>{confirm?.event ? t("Șterge evenimentul") : t("Șterge înscrierea")}</AlertDialogTitle>
-      <AlertDialogDescription className="break-words text-purple-300">{confirm?.event ? t("Evenimentul „{0}” și pagina lui vor fi șterse. Poți șterge doar evenimente fără înscrieri.", [confirm.event.name]) : t("Ștergi înscrierea echipei „{0}”? Locul eliberat nu va accepta automat o altă echipă.", [confirm?.registration?.teamName ?? ""])}</AlertDialogDescription>
+      <AlertDialogDescription className="break-words text-purple-300">{confirm?.event ? t("Evenimentul „{0}” și pagina lui vor fi șterse. Poți șterge doar evenimente fără înscrieri.", [confirm.event.name]) : t("Ștergi înscrierea echipei „{0}”? O masă eliberată revine automat primei echipe eligibile.", [confirm?.registration?.teamName ?? ""])}</AlertDialogDescription>
     </AlertDialogHeader>{error && <p role="alert" className="text-sm text-red-300">{t(error)}</p>}<AlertDialogFooter><AlertDialogCancel disabled={busy} className="border-purple-700 bg-purple-950 text-purple-100 hover:bg-purple-900">{t("Anulează")}</AlertDialogCancel><AlertDialogAction disabled={busy} className="bg-red-800 text-white hover:bg-red-700" onClick={event => {
       event.preventDefault();
       if (!confirm) return;

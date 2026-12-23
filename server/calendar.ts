@@ -1,3 +1,7 @@
+import { fillTables } from "./booking.js";
+import { reschedule, stageBooking, eventInfo } from "./booking-mail.js";
+import { notifications } from "./notifications.js";
+import { customEventIdFromRegistrationKey } from "../shared/custom-events.js";
 import { defaultClues } from "./clue-translations.js";
 import { eligibleEdition, puzzleSchedule, weekReference, weekView } from "../shared/puzzle-week.js";
 import { capacityPolicy, defaultRules, legacySetting, expandedCapacity, validThresholds, type CapacityRules } from "../shared/booking.js";
@@ -52,6 +56,36 @@ const editionSetting = z.discriminatedUnion("mode", [
 ]);
 
 export function registerCalendar(app: Express, checkAuth: RequestHandler) {
+  app.post("/api/admin/editions/:id/cancel", checkAuth, async (req, res) => {
+    const id = req.params.id;
+    if (req.body?.confirm !== id) return void res.sendStatus(400);
+    try {
+      await storage.withTeamMutation(tx => tx.withEditionMutation(id, async locked => {
+        const custom = customEventIdFromRegistrationKey(id);
+        if (custom) {
+          const event = await locked.getCustomEvent(custom);
+          if (!event || event.eventDate <= new Date()) throw new RangeError();
+          if (await locked.readContent("cancelled:" + id)) return;
+          await locked.writeContent("cancelled:" + id, true);
+          await locked.saveCustomEvent({ ...event, isPublished: false, registrationOpen: false, updatedAt: new Date() });
+        } else {
+          const data = await calendar(locked);
+          const ed = data.editions.find(e => e.id === id);
+          if (!ed || getEditionDateTime(ed) <= new Date()) throw new RangeError();
+          if (ed.cancelled) return;
+          ed.cancelled = true;
+          await locked.writeContent("calendar", data);
+        }
+        for (const row of await locked.getRegistrations(id)) {
+          await locked.invalidateMail(row.id);
+          await locked.deleteContent("booking-access:" + row.id);
+          await stageBooking(locked, row, "event-cancelled");
+        }
+      }));
+      await notifications.flush(id);
+      res.json({ ok: true });
+    } catch { res.status(409).json({ message: "Ediția nu a putut fi anulată." }); }
+  });
   app.patch(["/api/admin/seasons/:season/capacity", "/api/admin/editions/:editionId/capacity"], checkAuth, async (req, res) => {
     try {
       const { editionId, season } = req.params;
@@ -84,8 +118,10 @@ export function registerCalendar(app: Express, checkAuth: RequestHandler) {
           await locked.setEditionCapacityOverrides(changes);
           if (rules) target.capacityRules = rules;
           await locked.writeContent("calendar", data);
+          for (const [id, value] of changes) if (value > (previous.get(id) ?? 0)) await fillTables(locked, id);
         });
       });
+      await notifications.flush();
       res.json({ ok: true });
     } catch (error) {
       if (error instanceof RangeError || error instanceof z.ZodError) return void res.status(400).json({ message: error instanceof RangeError ? error.message : "Date invalide." });
@@ -154,7 +190,13 @@ export function registerCalendar(app: Express, checkAuth: RequestHandler) {
         } else {
           if (!edition) throw new RangeError("Ediție invalidă");
           if (getEditionDateTime(edition).getTime() !== date.getTime()) {
-            await locked.rescheduleCustomRegistrations(edition.id, date);
+            if (edition.cancelled) throw new RangeError("Ediția a fost anulată.");
+            const before = getEditionDateTime(edition);
+            const first = (await locked.getRegistrations(edition.id))[0];
+            edition.instant = instant;
+            await locked.writeContent("calendar", data);
+            if (first && before > new Date()) await reschedule(locked, edition.id, date, (await eventInfo(locked, first)).venue, before);
+            else await locked.rescheduleCustomRegistrations(edition.id, date);
             const season = data.seasons.find(item => item.number === edition!.seasonNumber)!;
             const ranks = (await locked.getLeaderboardSeasons()).find(item => item.id === `${season.startYear}-s${season.number}`);
             const scores = ranks?.data.editions.find(item => item.number === edition!.editionNumber);
@@ -168,6 +210,7 @@ export function registerCalendar(app: Express, checkAuth: RequestHandler) {
         await locked.writeContent("calendar", data);
         return { number: edition.seasonNumber, id: edition.id };
       }));
+      if (input.action === "date") await notifications.flush(input.id);
       res.json(result);
     } catch (e) {
       if (e instanceof RangeError || e instanceof z.ZodError) return void res.status(400).json({ message: e instanceof RangeError ? e.message : "Date invalide." });

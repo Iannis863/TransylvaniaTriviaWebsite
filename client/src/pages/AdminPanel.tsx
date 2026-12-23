@@ -42,6 +42,7 @@ interface Registration {
 }
 
 interface Edition {
+  cancelled?: boolean;
   upcoming: boolean;
   linkedWeek: number | null;
   weekConflict: boolean;
@@ -266,7 +267,7 @@ export default function AdminPanel() {
     setConfirmDialog({
       isOpen: true,
       title: t("Ștergi această înregistrare?"),
-      description: t("Echipa va fi eliminată din această ediție."),
+      description: t("Echipa va fi eliminată din această ediție. O masă eliberată revine automat primei echipe eligibile."),
       action: async () => {
         try {
           await api("DELETE", `/api/admin/registrations/${id}`);
@@ -583,9 +584,14 @@ export default function AdminPanel() {
                           className="w-full rounded-lg bg-purple-950/60 border border-purple-700/50 p-3 text-white" />
                         {(editingClue[ed.id] !== undefined || editingClue[`${ed.id}:en`] !== undefined) && <button disabled={savingClueId === ed.id} onClick={() => saveClue(ed.id)} className="rounded-lg px-3 py-2 bg-amber-400 text-purple-950 font-semibold disabled:opacity-50">{savingClueId === ed.id ? t("Se salvează…") : t("Salvează indiciul")}</button>}
                       </div>
+                      {ed.cancelled ? <p className="text-red-300">Ediție anulată</p> : new Date(ed.eventDate)>new Date() && <button className="text-sm text-red-300 underline" onClick={async()=>{
+                        if(!window.confirm("Anulezi ediția din "+ed.formattedDate+"? Toate echipele înscrise vor fi informate. Acțiunea este definitivă.")) return;
+                        try {await api("POST","/api/admin/editions/"+ed.id+"/cancel",{confirm:ed.id}); await loadEditions();}
+                        catch {showToast("Ediția nu a putut fi anulată.",false);}
+                      }}>Anulează ediția</button>}
                       <AdminCapacity key={JSON.stringify([ed.capacity, season?.capacityRules])} edition={ed} seasonRules={season?.capacityRules}
                         onSave={value => saveCapacity(`editions/${ed.id}`, value)} />
-                      <p className="text-xs text-purple-300">{t("Echipele în așteptare se acceptă manual. Dacă nu mai sunt locuri, acceptarea unei echipe mărește capacitatea.")}</p>
+                      <p className="text-xs text-purple-300">{t("Locurile eliberate revin automat echipelor în ordinea înscrierii. Dacă nu mai sunt locuri, acceptarea unei echipe mărește capacitatea.")}</p>
                       {/* Registrations table */}
                       {ed.registrations.length === 0 ? (
                         <p className="text-purple-400/50 text-sm">{t("Nicio echipă înregistrată.")}</p>
@@ -612,7 +618,7 @@ export default function AdminPanel() {
                                   <td className={`px-3 py-2 text-xs ${reg.status === "WAITLISTED" ? "text-amber-300" : "text-emerald-300"}`}>{t(reservationLabels[reg.status])}<br /><time>{new Date(reg.registeredAt).toLocaleString(locale(), { timeZone: "Europe/Bucharest" })}</time></td>
                                   <td className="px-3 py-2 text-right">
                                     <div className="flex items-center justify-end gap-2">
-                                      {reg.status === "WAITLISTED" && <button disabled={approvingId !== null} onClick={() => approveRegistration(reg.id)} className="rounded-lg px-3 py-2 bg-emerald-700 text-white text-xs disabled:opacity-50">{approvingId === reg.id ? t("Se acceptă…") : t("Acceptă echipa")}</button>}
+                                      {!ed.cancelled && reg.status === "WAITLISTED" && <button disabled={approvingId !== null} onClick={() => approveRegistration(reg.id)} className="rounded-lg px-3 py-2 bg-emerald-700 text-white text-xs disabled:opacity-50">{approvingId === reg.id ? t("Se acceptă…") : t("Acceptă echipa")}</button>}
                                       <button
                                         onClick={() => { setEditingReg(reg); setRegDraft({ teamName: reg.teamName, captainName: reg.captainName, email: reg.email, phoneNumber: reg.phoneNumber ?? "", memberCount: reg.memberCount }); }}
                                         className="p-1 text-purple-400 hover:text-amber-400 transition-colors"

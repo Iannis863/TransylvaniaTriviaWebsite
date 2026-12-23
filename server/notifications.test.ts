@@ -68,7 +68,8 @@ test("every email shares the branded logo layout and keeps readable text and esc
   assert.match(emails[3].text, /10 minute/);
 });
 
-test("partial delivery retries only failures; repeated and concurrent runs do not resend successes", async () => {
+test("partial delivery retries only failures; repeated and concurrent runs do not resend successes", async t => {
+  t.mock.timers.enable({apis:["Date"],now:new Date("2026-10-05T07:00Z")});
   const { source, registration } = await fixture();
   const sent: EmailPayload[] = [];
   let failDan = true;
@@ -153,7 +154,8 @@ test("completed puzzle progress keeps the original solver when a stale save arri
   assert.deepEqual(updated.data, { answer: "solved" });
 });
 
-test("queued reminders cancel departed recipients and use the current contact before retrying", async () => {
+test("queued reminders cancel departed recipients and use the current contact before retrying", async t => {
+  t.mock.timers.enable({apis:["Date"],now:new Date("2026-10-05T07:00Z")});
   const { source, registration, member, team } = await fixture();
   const sent: EmailPayload[] = [];
   const service = new NotificationService(source, async payload => { sent.push(payload); return { success: true }; }, null);

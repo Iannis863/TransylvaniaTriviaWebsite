@@ -18,7 +18,7 @@ test("Romanian is the default; all email kinds and reset emails support both lan
   for (const kind of ["waitlist", "confirmation", "reminder"] as const) {
     const romanian = buildEventEmail(kind, details);
     assert.match(romanian.html, /lang="ro"/);
-    assert.match(romanian.text, /Bună Ana/);
+    assert.match(romanian.text, /Salut, Ana!/);
     assert.match(romanian.text, /octombrie.*20:00/);
     const english = buildEventEmail(kind, { ...details, language: "en" });
     assert.match(english.html, /lang="en"/);
@@ -49,7 +49,8 @@ for (const language of ["ro", "en"] as const) test(`${language}: captain and mem
   assert.equal(players.length, 6);
   for (const email of players) {
     assert.match(email.html, new RegExp(`lang="${language}"`));
-    assert.ok(email.text.startsWith(`${language === "ro" ? "Bună" : "Hello"} ${email.to === captain.email ? "Ana" : "Mihai"}`));
+    const name=email.to===captain.email?"Ana":"Mihai";
+    assert.match(email.text,language==="ro"?new RegExp("^(Salut|Vești bune), "+name):new RegExp("^Hello "+name));
   }
 });
 

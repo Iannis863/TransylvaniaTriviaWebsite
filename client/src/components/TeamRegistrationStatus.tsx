@@ -32,7 +32,7 @@ export default function TeamRegistrationStatus({ editionId }: { editionId?: stri
     {query.isLoading ? <p className="text-purple-300 text-sm">{t("Se verifică înscrierile…")}</p> : query.isError ? <p className="text-amber-200 text-sm">{t("Nu am putut verifica înscrierile.")} <button onClick={() => query.refetch()} className="underline">{t("Reîncearcă")}</button></p> : upcoming.length === 0 ? <p className="text-purple-300 text-sm">{editionId ? t("Echipa nu este înscrisă la acest eveniment.") : t("Echipa nu este înscrisă la un eveniment viitor.")}</p> : upcoming.map(registration => (
       <div key={registration.id} className="rounded-xl border border-purple-700/50 bg-purple-950/40 p-4">
         <p className="text-sm text-purple-100">{new Date(registration.eventDate!).toLocaleString(locale(), { timeZone: "Europe/Bucharest", dateStyle: "long", timeStyle: "short" })}  {t("· ora României")}</p>
-        <p className={`font-semibold mt-1 ${registration.status === "WAITLISTED" ? "text-amber-300" : "text-emerald-300"}`}>
+        <p className={`font-semibold mt-1 ${registration.status === "CANCELLED" ? "text-red-300" : registration.status === "WAITLISTED" ? "text-amber-300" : "text-emerald-300"}`}>
           {t(reservationLabels[registration.status])}
         </p>
         <p className="text-xs text-purple-200">{registration.memberCount} {registration.memberCount === 1 ? t("jucător") : t("jucători")}</p>

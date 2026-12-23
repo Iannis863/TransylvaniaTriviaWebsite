@@ -80,10 +80,18 @@ test("admin calendar, standings, weekly content and email copy use the same pers
   const preview = (await api("/admin/emails")).templates[0].payload;
   assert.equal(preview.subject, "Salut Echipa Exemplu");
   assert.match(preview.html, /&lt;test&gt;/);
+  assert.match(preview.text,/Hello Ana <test>/);
+  assert.match(preview.text,/Gestionează rezervarea/);
+  const late=(await api("/admin/emails?special=true&late=true")).templates;
+  assert.match(late[0].payload.text,/Sala Exemplu/);
+  assert.doesNotMatch(JSON.stringify(late),/rezervare#|Gestionează rezervarea|Gestionează înscrierea/);
+  assert.match(late.find((item:any)=>item.kind==="promotion-admin").payload.text,/PROMOVARE TÂRZIE/);
   const service = new NotificationService(storage, async () => ({ success: true }), null);
-  await service.queue((await storage.getRegistration(booking.id))!, "confirmation");
+  const newBooking=await storage.createRegistration({teamName:"Owls",editionId:id,email:"ana@example.test",captainName:"Ana",memberCount:4,eventDate:new Date("2026-12-22T19:15:00Z")});
+  await service.queue(newBooking, "confirmation");
   assert.equal((await service.listDeliveries())[0].payload.subject, "Salut Owls");
 
+  await storage.deleteRegistration(newBooking.id);
   const later = await api("/admin/seasons", { ...edition, date: "2027-06-02T18:45" });
   const calendarLimit = async (target: string) => (await api("/schedule/all")).find((ed: any) => ed.id === target).maxTeams;
   assert.equal(await calendarLimit(later.id), 2);
@@ -117,7 +125,8 @@ test("admin calendar, standings, weekly content and email copy use the same pers
   assert.equal(await calendarLimit(id), 19);
   assert.equal((await api("/schedule/current")).isFull, true);
   await api(editionPath, { mode: "fixed", maxTeams: 21 }, "PATCH");
-  assert.equal((await register(21)).status, "WAITLISTED");
+  assert.equal((await storage.getRegistration(waiting[1].id))?.status,"CONFIRMED");
+  assert.equal((await register(21)).status, "CONFIRMED");
   await api(editionPath, { mode: "season" }, "PATCH");
-  assert.equal((await api("/schedule/current")).maxTeams, 19);
+  assert.equal((await api("/schedule/current")).maxTeams, 21);
 });

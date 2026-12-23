@@ -269,3 +269,17 @@ CREATE TABLE IF NOT EXISTS app_game_activity (
     PRIMARY KEY (week_id, kind, actor_id, game_type)
 );
 CREATE INDEX IF NOT EXISTS app_game_expiry ON app_game_activity(expires_at);
+
+-- Booking versions and delivery metadata. Existing scope keys and acceptance history stay intact.
+ALTER TABLE app_registrations ADD COLUMN IF NOT EXISTS booking_version INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE app_registrations ADD COLUMN IF NOT EXISTS schedule_revision INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE app_registrations ADD COLUMN IF NOT EXISTS access_epoch INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE app_registrations ADD COLUMN IF NOT EXISTS confirmed_at TIMESTAMPTZ;
+UPDATE app_registrations r SET confirmed_at = COALESCE(
+  (SELECT min(d.sent_at) FROM app_email_deliveries d WHERE d.registration_id=r.id AND d.kind='confirmation'), registered_at)
+WHERE confirmed_at IS NULL AND status='CONFIRMED';
+ALTER TABLE app_email_deliveries ADD COLUMN IF NOT EXISTS context JSONB;
+ALTER TABLE app_email_deliveries ADD COLUMN IF NOT EXISTS attempts INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE app_email_deliveries ADD COLUMN IF NOT EXISTS outcome TEXT;
+ALTER TABLE app_email_deliveries ADD COLUMN IF NOT EXISTS attempt_started_at TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS app_booking_mail_idx ON app_email_deliveries(registration_id, email, kind);
