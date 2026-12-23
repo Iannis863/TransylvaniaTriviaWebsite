@@ -372,7 +372,7 @@ export function ChristmasPage({
         ) : (
           <>
             <p className="text-sm text-amber-100">
-              5 câștigători. Câte o intrare gratuită la Transilvania Trivia pentru fiecare.
+              Cele mai apropiate 5 estimări câștigă fiecare câte o intrare gratuită la Transilvania Trivia!
             </p>
             <div className="space-y-2">
               <h2 className="text-lg font-bold leading-snug sm:text-xl">
@@ -381,7 +381,7 @@ export function ChristmasPage({
               <p className="text-sm text-purple-200">Dacă ai venit la 5 ediții, te-am numărat de 5 ori.</p>
             </div>
             <p className="rounded-xl border border-rose-400/30 bg-[#58132d]/60 p-3 text-sm">
-              <strong className="text-amber-200">Indiciu</strong> — La ultima ediție au jucat 17 echipe. O echipă poate
+              <strong className="text-amber-200">Indiciu</strong> - La ultima ediție au jucat 17 echipe. O echipă poate
               avea între 1 și 6 jucători.
             </p>
             <p className="text-sm">Participarea este gratuită. Ai timp până pe 25 decembrie, ora 23:59.</p>
