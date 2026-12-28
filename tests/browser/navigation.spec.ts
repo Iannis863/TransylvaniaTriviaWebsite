@@ -8,7 +8,7 @@ test.beforeEach(async ({ page }) => {
 
 const widths = [320, 390, 768, 1024, 1279, 1280, 1440, 1536, 1920];
 async function containedHeader(page: Page) {
-  const result = await page.locator('header').evaluate(header => {
+  await expect.poll(() => page.locator('header').evaluate(header => {
     const box = header.getBoundingClientRect();
     const buttons = Array.from(header.querySelectorAll('button')).filter(button => button.getClientRects().length > 0);
     return {
@@ -22,8 +22,7 @@ async function containedHeader(page: Page) {
       }),
       noPageOverflow: document.documentElement.scrollWidth <= innerWidth + 1,
     };
-  });
-  expect(result).toEqual({ insideViewport: true, insideHeader: true, labelsFit: true, noPageOverflow: true });
+  })).toEqual({ insideViewport: true, insideHeader: true, labelsFit: true, noPageOverflow: true });
 }
 async function alignedPill(page: Page, section: string) {
   await expect.poll(async () => page.locator('header nav').evaluate((nav, id) => {

@@ -63,8 +63,9 @@ test("waiting teams get personalized waiting mail, then confirmations and remind
   const confirmed = (await source.approveRegistration(waiting.id))!;
   await service.queue(confirmed, "confirmation"); await service.queue(confirmed, "confirmation");
   await service.deliver(confirmed.id); await service.deliver(confirmed.id);
-  assert.equal(sent.length, 5);
-  assert.ok(sent.slice(3).every(email => email.subject.startsWith("A table is available")));
+  assert.equal(sent.length, 6);
+  assert.match(sent[5].subject, /Promovare manuală/);
+  assert.ok(sent.slice(3, 5).every(email => email.subject.startsWith("A table is available")));
   assert.equal(reminderIsDue(confirmed, new Date("2026-10-06T10:00:00Z")), true);
   assert.ok((await service.listDeliveries()).every(item => item.sentAt && item.lastAttemptAt && !item.lastError));
 });
@@ -82,11 +83,11 @@ test("unsent waitlist mail is cancelled after acceptance; deleted registrations 
   await service.queue(confirmed, "confirmation");
   fail = false;
   await service.deliver(waiting.id, new Date(Date.now() + 60001));
-  assert.equal(sent.length, 1); assert.match(sent[0].subject, /A table is available/);
+  assert.equal(sent.length, 2); assert.match(sent[0].subject, /A table is available/);
   assert.ok((await service.listDeliveries()).find(item => item.kind === "waitlist")?.cancelledAt);
   const deleted = await source.createRegistration(booking("Deleted team"));
   await service.queue(deleted, "confirmation"); await source.deleteRegistration(deleted.id); await service.deliver(deleted.id);
-  assert.equal(sent.length, 1);
+  assert.equal(sent.length, 2);
 });
 
 test("API keeps waitlist contacts private, protects approvals, previews real templates, and persists edited clues", async t => {

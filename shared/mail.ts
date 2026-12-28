@@ -12,7 +12,7 @@ export const mailCatalog: Record<typeof mailKinds[number], [string, string, stri
   "event-cancelled": ["Ediție anulată", "La anularea ediției, inclusiv pentru lista de așteptare.", "Contact și membri"],
   owner: ["Acces la rezervare", "La schimbarea căpitanului sau a adresei de contact.", "Noul contact"],
   "waitlist-admin": ["Alertă pentru organizator", "O singură dată la înscrierea în așteptare.", "Organizator"],
-  "promotion-admin": ["Promovare automată", "O singură dată la confirmarea automată a unei mese.", "Organizator"],
+  "promotion-admin": ["Alertă de promovare", "O singură dată când o echipă este promovată automat sau de către organizator.", "Organizator"],
   "password-reset": ["Resetare parolă", "La cerere, fără reîncercări. Codul expiră după 10 minute și nu este arhivat.", "Titularul contului"],
   welcome: ["Cont creat cu succes", "Imediat la crearea contului. Reîncercări timp de 7 zile.", "Titularul contului"],
   "games-completed": ["Secret deblocat", "După 5/5 într-o săptămână cu ediție, o dată până la resetare.", "Fiecare membru"]

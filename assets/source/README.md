@@ -39,3 +39,7 @@ original artwork, not an already transparent output.
 The public delivery assets remain in `client/public/`: `logo-main.webp`, the
 three `prize_*.webp` images, `email-logo.png`, and `favicon.png`. Preserve the
 email logo's public URL because previously sent email messages reference it.
+
+## Seasonal website marks
+
+The seven original archive WebPs live unchanged under `seasonal/`. Rebuild their transparent public derivatives from the repository root with `node script/seasonal-logos.mjs` and the libwebp command line tools. This exporter leaves the legacy festive image, original source masters, email artwork, icons and custom uploads alone. See [visual checks and scheduling](../../docs/priority-1.md).

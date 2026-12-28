@@ -145,7 +145,7 @@ function RegistrationSectionForm({
           <div className="space-y-6">
             {team && team.leaderId === user?.id && <TeamRegistrationStatus editionId={editionId} />}
             {isFull && <div role="status" className="rounded-2xl border border-amber-400/40 bg-amber-500/10 p-5 text-amber-200 text-sm">
-               {t("Locurile pentru înscriere directă sunt ocupate. Te poți înscrie pe lista de așteptare; locul este rezervat doar după acceptarea de către quizmaster și primirea confirmării.")} </div>}
+               {t("Mesele sunt ocupate. Te poți înscrie pe lista de așteptare. Dacă se eliberează o masă pentru echipa ta, primești confirmarea prin e-mail.")} </div>}
 
             {/* Quick 1-Click Leader Card */}
             {user && team && team.leaderId === user.id && (
@@ -220,6 +220,7 @@ function RegistrationSectionForm({
                             <FormControl>
                               <Input
                                 readOnly={!!team}
+                                autoComplete="organization"
                                 maxLength={100}
                                 placeholder={t("Ex: Geniile Carpaților")}
                                 {...field}

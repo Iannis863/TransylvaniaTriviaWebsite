@@ -71,7 +71,7 @@ export interface IStorage {
   confirmRegistration(id: string): Promise<Registration | undefined>;
   approveRegistration(id: string): Promise<Registration | undefined>;
   markWaitlistQueued(id: string): Promise<void>;
-  readHomeContent(): Promise<{ calendar?: import("./calendar.js").Calendar; website?: import("../shared/website.js").Website }>;
+  readHomeContent(): Promise<{ logos?: import("../shared/logos.js").LogoSettings; calendar?: import("./calendar.js").Calendar; website?: import("../shared/website.js").Website }>;
   deleteContent(key: string): Promise<void>;
   readContent<T>(key: string): Promise<T | undefined>;
   writeContent(key: string, value: unknown): Promise<void>;
@@ -189,7 +189,7 @@ export class MemStorage implements IStorage {
   private puzzleProgress: Map<string, WeeklyPuzzleProgress> = new Map();
   private content = new Map<string, unknown>();
   async readHomeContent() {
-    return { calendar: await this.readContent<import("./calendar.js").Calendar>("calendar"), website: await this.readContent<import("../shared/website.js").Website>("website") };
+    return { logos: await this.readContent<import("../shared/logos.js").LogoSettings>("logos"), calendar: await this.readContent<import("./calendar.js").Calendar>("calendar"), website: await this.readContent<import("../shared/website.js").Website>("website") };
   }
   async deleteContent(key: string) { this.content.delete(key); }
   async readContent<T>(key: string) { return structuredClone(this.content.get(key)) as T | undefined; }
@@ -964,7 +964,7 @@ export class DatabaseStorage implements IStorage {
     await this.database.update(registrations).set({ waitlistQueued: true }).where(eq(registrations.id, id));
   }
   async readHomeContent() {
-    const result = await this.database.execute(sql`SELECT key, value FROM app_runtime_settings WHERE key IN ('content:calendar', 'content:website')`);
+    const result = await this.database.execute(sql`SELECT key, value FROM app_runtime_settings WHERE key IN ('content:calendar', 'content:website', 'content:logos')`);
     return Object.fromEntries(result.rows.map((row: { key: string; value: string }) => [row.key.slice(8), JSON.parse(row.value)]));
   }
   async deleteContent(key: string) {

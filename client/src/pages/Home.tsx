@@ -1,4 +1,4 @@
-import { ChristmasLink, useCampaign } from "@/components/ChristmasLink";
+import { logoUrl } from "@shared/logos";
 import { lazy, Suspense } from "react";
 import LeaderboardSection from "@/components/LeaderboardSection";
 import { defaultWebsite, displayVenue, renderCopy, smallLogo, type Website } from "@shared/website";
@@ -20,6 +20,7 @@ import FooterSection from "@/components/FooterSection";
 
 type ScheduleResponse = Omit<ActiveEditionState, "eventDate"> & {
   noUpcoming?: boolean;
+  logoRefresh?: number;
   eventDate: string;
   website?: Website;
   teams: RegisteredTeamItem[];
@@ -27,13 +28,12 @@ type ScheduleResponse = Omit<ActiveEditionState, "eventDate"> & {
   isFull: boolean;
   canReleaseMore: boolean;
 };
-declare global { interface Window { initialSchedule?: Promise<ScheduleResponse | null> } }
+declare global { interface Window { scheduleStarted?: number; initialSchedule?: Promise<ScheduleResponse | null> } }
 
 // Ordered list of section IDs matching the navbar links
 const SECTION_IDS = ["hero", "registration", "games", "leaderboard", "prizes", "rulebook"];
 
 export default function Home() {
-  const campaign = useCampaign();
   const { isLoading: isAuthLoading } = useAuth();
   const [activeSection, setActiveSection] = useState("hero");
   const [scheduleState, setScheduleState] = useState<(ActiveEditionState & { website?: Website; canReleaseMore?: boolean }) | null>(null);
@@ -49,6 +49,8 @@ export default function Home() {
   const [registeredTeams, setRegisteredTeams] = useState<RegisteredTeamItem[]>([]);
   const [isLoadingTeams, setIsLoadingTeams] = useState(true);
   const [teamsError, setTeamsError] = useState(false);
+  const visibleLogo = scheduleState || inactiveSite ? smallLogo(website.logo) : teamsError ? logoUrl("Logo") : undefined;
+  const logoTimer = useRef<number>();
   const registrationsRequest = useRef<AbortController | null>(null);
   // Suppress the observer briefly after a nav click so scroll animation doesn't fight it
   const isNavigatingRef = useRef(false);
@@ -78,6 +80,7 @@ export default function Home() {
     setIsLoadingTeams(true);
     try {
       const initial = window.initialSchedule;
+      const started = (initial && window.scheduleStarted) || performance.now();
       delete window.initialSchedule;
       let state = initial ? await initial : null;
       if (!state?.currentEdition && !state?.noUpcoming) {
@@ -89,6 +92,12 @@ export default function Home() {
         if (response.ok) state = await response.json();
       }
       if (controller.signal.aborted) return;
+      window.clearTimeout(logoTimer.current);
+      if (state?.logoRefresh !== undefined && state.logoRefresh <= 61000) {
+        const delay = state.logoRefresh - (performance.now() - started);
+        logoTimer.current = window.setTimeout(fetchRegistrations, Math.max(50, delay));
+        if (delay <= 0) return;
+      }
       if (state?.noUpcoming) {
         setInactiveSite(state.website ?? defaultWebsite);
         setScheduleState(null);
@@ -114,11 +123,18 @@ export default function Home() {
   useEffect(() => {
     fetchRegistrations();
     const timer = setInterval(fetchRegistrations, 60000);
+    const resume = () => { if (!document.hidden) fetchRegistrations(); };
+    const restore = (e: PageTransitionEvent) => { if (e.persisted) resume(); };
+    window.addEventListener("pageshow", restore);
+    document.addEventListener("visibilitychange", resume);
     window.addEventListener("registration-updated", fetchRegistrations);
     window.addEventListener("focus", fetchRegistrations);
     window.addEventListener("online", fetchRegistrations);
     return () => {
       clearInterval(timer);
+      clearTimeout(logoTimer.current);
+      window.removeEventListener("pageshow", restore);
+      document.removeEventListener("visibilitychange", resume);
       registrationsRequest.current?.abort();
       window.removeEventListener("registration-updated", fetchRegistrations);
       window.removeEventListener("focus", fetchRegistrations);
@@ -196,7 +212,7 @@ export default function Home() {
 
       {/* Top Navbar */}
       <Navbar
-        logo={smallLogo(website.logo)}
+        logo={visibleLogo}
         activeSection={activeSection}
         onNavigate={handleNavigate}
         editionLabel={scheduleState ? t("Ediția #{0} • {1}", [scheduleState.editionNumber, shortDate.charAt(0).toLocaleUpperCase(locale()) + shortDate.slice(1)]) : inactiveSite ? noEvent : t("Se încarcă…")}
@@ -207,15 +223,14 @@ export default function Home() {
 
         {/* 1. Hero Section */}
         <div id="hero">
-          {scheduleState ? <HeroSection campaignOpen={campaign.open} website={website} scheduleState={scheduleState}
+          {scheduleState ? <HeroSection website={website} scheduleState={scheduleState}
             onRegisterClick={navigateToRegistration}
             waitlistOnly={isWaitlistOnly}
             registeredCount={registeredTeams.length}
             maxTeams={scheduleState.currentEdition.maxTeams}
           /> : <section className="hero-layout flex flex-col items-center px-4">
-            <SiteLogo src={smallLogo(website.logo)} width={144} height={144} fetchPriority="high"
-              className={`aspect-square h-auto w-[282px] ${campaign.open ? "max-sm:!w-[232px]" : ""} sm:w-[352px] md:w-[422px] lg:w-[440px] object-contain`} />
-            <ChristmasLink open={campaign.open} />
+            {visibleLogo ? <SiteLogo src={visibleLogo} width={144} height={144} fetchPriority="high"
+              className={`aspect-square h-auto w-[282px] sm:w-[352px] md:w-[422px] lg:w-[440px] object-contain`} /> : <div className="aspect-square w-[282px] sm:w-[352px] md:w-[422px] lg:w-[440px]" />}
             <h1 className="mt-2 md:mt-3 text-center text-3xl sm:text-5xl font-heading tracking-widest text-gold-gradient">{t("QUIZ SĂPTĂMÂNAL")}</h1>
             {inactiveSite ? <p className="py-8">{noEvent}</p> : !teamsError ? <p role="status" className="py-8">{t("Se încarcă…")}</p> :
               <button onClick={fetchRegistrations} disabled={isLoadingTeams} className="py-8 text-amber-300 underline">
@@ -266,7 +281,7 @@ export default function Home() {
       </main>
 
       {/* Footer */}
-      <FooterSection website={scheduleState ? website : undefined} />
+      <FooterSection website={scheduleState ? website : inactiveSite} />
 
     </div>
   );

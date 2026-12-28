@@ -1,7 +1,7 @@
 // Browser tests always use an isolated, empty in-memory application. Never load .env.
 for (const key of ['DATABASE_URL', 'POSTGRES_URL', 'NEON_DATABASE_URL', 'POSTGRES_PRISMA_URL', 'RESEND_API_KEY', 'ADMIN_PASSWORD', 'CRON_SECRET', 'VERCEL', 'SEED_DEMO_DATA', 'APP_ORIGIN', 'TRUST_PROXY']) delete process.env[key];
 process.env.NODE_ENV = 'test';
-process.env.GAME_ANALYTICS_ENABLED = 'true';
+process.env.GAME_ANALYTICS_ENABLED = 'false';
 const { default: express } = await import('express');
 const { createServer } = await import('node:http');
 const { setupSecurity, hashPassword, establishSession } = await import('../server/security.ts');
@@ -21,6 +21,37 @@ setupRequestBodyParsers(app);
 const server = createServer(app);
 await registerRoutes(server, app);
 app.get('/api/health', (_req, res) => res.json({ status: 'ok', database: 'memory' }));
+// Only this disposable instance intercepts weekly mail. No third-party transport.
+const { notifications } = await import('../server/notifications.ts');
+const intercepted = [];
+notifications.sender = async payload => {
+  if (payload.text.includes('Flow-')) {
+    intercepted.push(payload);
+    return { success: true };
+  }
+  return { success: false, skipped: true };
+};
+app.post('/__test/mail', (req, res) => {
+  const name = req.body.name;
+  if (!/^Flow-[a-z0-9-]+$/.test(name)) return res.sendStatus(400);
+  res.json(intercepted.filter(p => p.text.includes(name) && p.to.endsWith('@example.test')));
+});
+// Keep the full-season import independent of the partial-import scenarios.
+let savedBoard;
+app.post('/__test/board', (req, res) => {
+  if (req.body.restore) {
+    if (!savedBoard) return res.sendStatus(409);
+    Object.assign(storage, savedBoard);
+    savedBoard = undefined;
+  } else {
+    if (savedBoard) return res.sendStatus(409);
+    const {leaderboardIdentities, leaderboardSeasons} = storage;
+    savedBoard = {leaderboardIdentities, leaderboardSeasons};
+    storage.leaderboardIdentities = new Map();
+    storage.leaderboardSeasons = new Map();
+  }
+  res.json({ok:true});
+});
 // Fixtures exist only in this test entry point, never in the production API.
 app.post('/__test/team', async (req, res) => {
   const { randomUUID } = await import('node:crypto');
@@ -73,6 +104,7 @@ app.post('/__test/capacity', async (req, res) => {
 // Save and restore only the disposable calendar and override used by game tests.
 let gameFixture;
 app.post('/__test/games', async (req, res) => {
+  process.env.GAME_ANALYTICS_ENABLED = req.body.analytics ? 'true' : 'false';
   if (req.body.restore) {
     for (const [key, value] of gameFixture ?? []) {
       if (value) await storage.writeContent(key, value);
@@ -113,5 +145,9 @@ app.post("/__test/booking",async(req,res)=>{
   await mail.deliver(row.id);
   res.json({token});
 });
+// Do not request hosted fonts in offline browser tests.
+const { readFile } = await import('node:fs/promises');
+const html = (await readFile('dist/public/index.html', 'utf8')).replace(/<link [^>]*https:\/\/fonts\.[^>]*>/g, '');
+app.get(/^(?!\/api\/|\/assets\/)(?!.*\.[a-z0-9]+$).*/, (_req, res) => res.type('html').send(html));
 serveStatic(app);
 server.listen(4177, '127.0.0.1', () => console.log('Isolated browser test server: http://127.0.0.1:4177'));

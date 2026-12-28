@@ -6,7 +6,7 @@ import {
   editions,
   identity,
   opens,
-  positive,
+  retentionAt,
   type Entry,
   type Pending,
   type Phase,
@@ -23,10 +23,8 @@ export function requireThat(
 ): asserts ok {
   if (!ok) throw new CampaignError(message);
 }
-export function phase(state: State, now: number): Phase {
+export function phase(state: State): Phase {
   if (!state.enabled) return "disabled";
-  if (now < opens && !state.paused) return "scheduled";
-  if (now < cutoff) return state.paused ? "disabled" : "open";
   if (state.archived) return "archived";
   return state.final ? "final" : state.updated ? "provisional" : "closed";
 }
@@ -57,17 +55,19 @@ export function rank(rows: Entry[], reference: string) {
       return x === y ? earlier(a, b) : x < y ? -1 : 1;
     });
 }
-export function project(s: State, now: number, reference: string, rows: Entry[], count?: number): PublicStatus {
-  const status: PublicStatus = { phase: phase(s, now), now, incident: s.incident };
-  if (status.phase === "open" && count !== undefined && count >= 25) status.count = count;
+export function project(s: State, now: number, reference: string, rows: Entry[]): PublicStatus {
+  const status: PublicStatus = { phase: phase(s), now, incident: s.incident };
   if (!s.updated || now < cutoff || !s.enabled) return status;
   status.reference = reference;
   status.updated = s.updated;
   status.final = s.final;
-  if (s.final && now >= s.final + 30 * day) return status;
-  status.winners = rank(rows, reference)
-    .slice(0, 5)
-    .flatMap((r, i) => {
+  if (s.final && now >= retentionAt(s.final, 30)) return status;
+  // Never reconstruct an announcement from an edited ranking. Legacy IDs come from the audit.
+  const published = s.publishedIds ?? [];
+  status.winners = published
+    .flatMap((id, i) => {
+      const r = rows.find(row => row.id === id);
+      if (!r || r.excluded) return [];
       const v = r.review;
       if (!v.published || v.appeal || (s.final && !v.verified)) return [];
       const full = s.final && v.verified && r.optIn && v.reconfirmed && !v.withdrawn;
@@ -92,9 +92,6 @@ const reason = z.string().trim().min(3).max(400);
 const actions = {
   revision: z.number().int().nonnegative(),
   action: z.enum([
-    "enable",
-    "pause",
-    "resume",
     "exclude",
     "restore",
     "correct",
@@ -120,7 +117,6 @@ const actions = {
   other: id.optional(),
   reason: reason.optional(),
   handle: z.string().max(128).optional(),
-  reference: positive.optional(),
   confirmed: z.literal(true).optional(),
   ids: z.array(id).max(5).optional(),
   initiated: z.number().int().positive().optional(),
@@ -170,27 +166,12 @@ function manageTicket(r: Pending, c: Command, now: number) {
 export function moderate(s: State, rows: Entry[], pending: Pending[], ranked: Entry[], c: Command, now: number) {
   requireThat((s.revision ?? 0) === c.revision, "Datele s-au schimbat. Reîncarcă înainte de a continua.");
   const a = c.action;
-  if (a !== "enable") requireThat(!c.reference);
-  if (a === "enable") {
-    requireThat(
-      !s.enabled && now < opens && c.reference && c.confirmed,
-      "Activarea cere confirmare, răspuns și o dată de început în viitor.",
-    );
-    s.enabled = true;
-    return;
-  }
   if (a === "cleanup") return;
   requireThat(s.enabled);
-  if (a === "pause" || a === "resume") {
-    requireThat(c.reason && now < cutoff && Boolean(s.paused) === (a === "resume"));
-    s.paused = a === "pause";
-    s.incident = c.reason;
-    return;
-  }
   if (a === "removed") {
-    requireThat(s.removal || (s.final && now >= s.final + 30 * day && !s.removed));
+    requireThat(s.removal || (s.final && now >= retentionAt(s.final, 30) && !s.removed));
     s.removal = false;
-    if (s.final && now >= s.final + 30 * day) s.removed = now;
+    if (s.final && now >= retentionAt(s.final, 30)) s.removed = now;
     return;
   }
   if (a === "archive") {
@@ -206,7 +187,11 @@ export function moderate(s: State, rows: Entry[], pending: Pending[], ranked: En
   }
   const outstanding = pending.find((p) => p.id === c.id);
   if (outstanding) {
-    if (a === "resolve") {
+    if (a === "appeal") {
+      requireThat(!outstanding.appeal && outstanding.ticket && c.reason);
+      outstanding.appeal = now;
+      outstanding.replyBy = replyBy(now);
+    } else if (a === "resolve") {
       requireThat(outstanding.appeal && c.reason);
       delete outstanding.appeal;
       delete outstanding.replyBy;
@@ -229,8 +214,10 @@ export function moderate(s: State, rows: Entry[], pending: Pending[], ranked: En
       "Verifică lista și soluționează contestațiile înainte de publicare.",
     );
     if (a === "publish") {
-      requireThat(!s.updated || top.some((r) => !r.review.published));
+      requireThat(!s.updated || top.some((r) => !r.review.published) ||
+        JSON.stringify(s.publishedIds) !== JSON.stringify(c.ids));
       for (const r of top) r.review.published ??= now;
+      s.publishedIds = c.ids;
       s.updated = now;
     } else {
       requireThat(
@@ -239,6 +226,7 @@ export function moderate(s: State, rows: Entry[], pending: Pending[], ranked: En
           top.every((r) => r.review.published && r.review.verified),
         "Așteaptă expirarea termenelor și validează fiecare candidat.",
       );
+      s.publishedIds = c.ids;
       s.final = now;
     }
     return;
@@ -254,6 +242,7 @@ export function moderate(s: State, rows: Entry[], pending: Pending[], ranked: En
   if (a === "appeal" || a === "resolve") {
     requireThat(c.reason && Boolean(r.review.appeal) === (a === "resolve"));
     if (a === "appeal") {
+      delete s.archived;
       r.review.appeal = now;
       r.review.replyBy = replyBy(now);
     } else {
@@ -285,8 +274,7 @@ export function moderate(s: State, rows: Entry[], pending: Pending[], ranked: En
     delete v.verified;
     delete v.reconfirmed;
     delete v.contacted;
-    delete v.initiated;
-    delete v.published;
+    // Keep the original announcement and timely contact while rechecking ownership.
     return old + " → " + r.handle;
   }
   if (["duplicate", "exclude", "reject", "restore"].includes(a)) {
@@ -296,7 +284,12 @@ export function moderate(s: State, rows: Entry[], pending: Pending[], ranked: En
       requireThat(false, "Folosește respingerea motivată pentru candidații publicați.");
     r.excluded = a !== "restore";
     if (s.updated) s.holdUntil = now + 2 * day;
-    r.review = { withdrawn: v.withdrawn, appeal: v.appeal, replyBy: v.replyBy, rejected: r.excluded ? now : undefined };
+    // An upheld appeal must not erase the original contact or reset its deadline.
+    r.review = {
+      published: v.published, contacted: v.contacted, initiated: v.initiated,
+      withdrawn: v.withdrawn, appeal: v.appeal, replyBy: v.replyBy,
+      rejected: r.excluded ? now : undefined,
+    };
     return a === "duplicate" ? "Pereche #" + c.other + ", exclus #" + r.id : undefined;
   }
   requireThat(v.published && top.includes(r) && !v.appeal && !r.excluded);

@@ -1,5 +1,4 @@
-import { z } from "zod";
-import { EVENT_TIME_ZONE } from "./event-time.js";
+import { EVENT_TIME_ZONE, bucharestParts } from "./event-time.js";
 
 export const opens = Date.parse("2026-12-23T17:50:00+02:00");
 export const cutoff = Date.parse("2026-12-26T00:00:00+02:00");
@@ -14,19 +13,18 @@ export const editions = ["2027-01-05", "2027-01-12", "2027-01-19", "2027-01-26"]
 export const platforms = ["instagram", "tiktok", "facebook"] as const;
 export type Platform = (typeof platforms)[number];
 export const names = { instagram: "Instagram", tiktok: "TikTok", facebook: "Facebook", unknown: "Necunoscută" };
-export function source(value: unknown): Platform | "unknown" {
-  return platforms.find((p) => p === value) ?? "unknown";
+// Local calendar days from final publication, including the spring clock change.
+export function retentionAt(final: number, days: number) {
+  const target = final + days * day;
+  const localHour = (ms: number) => bucharestParts(new Date(ms)).hour;
+  const shift = (localHour(target) - localHour(final) + 36) % 24 - 12;
+  return target - shift * 3600000;
 }
 export const stamp = (time?: number) =>
   time
     ? new Date(time).toLocaleString("ro-RO", { timeZone: EVENT_TIME_ZONE, dateStyle: "medium", timeStyle: "medium" })
     : "—";
 
-export const positive = z
-  .string()
-  .regex(/^[0-9]{1,32}$/)
-  .refine((s) => /[1-9]/.test(s))
-  .transform((s) => s.replace(/^0+/, ""));
 export function identity(platform: Platform, input: string) {
   const handle = input.trim().replace(/^@/, "");
   const valid =
@@ -46,21 +44,7 @@ export function identity(platform: Platform, input: string) {
   const lower = handle.toLowerCase();
   return { handle, canonical: platform === "facebook" ? lower.replaceAll(".", "") : lower };
 }
-export const submission = z
-  .object({
-    receipt: z.string().uuid(),
-    platform: z.enum(platforms),
-    handle: z.string().max(128),
-    estimate: positive,
-    accepted: z.literal(true),
-    optIn: z.boolean(),
-    version: z.literal(version),
-    source: z.string().max(64).optional().transform(source),
-  })
-  .strict()
-  .refine((e) => identity(e.platform, e.handle) !== null, { path: ["handle"] });
-
-export type Phase = "disabled" | "scheduled" | "open" | "closed" | "provisional" | "final" | "archived";
+export type Phase = "disabled" | "closed" | "provisional" | "final" | "archived";
 export type Winner = {
   platform: Platform;
   handle: string;
@@ -74,7 +58,8 @@ export type PublicStatus = {
   now: number;
   phase: Phase;
   incident?: string;
-  count?: number;
+  retireResults?: boolean;
+  retireRules?: boolean;
   reference?: string;
   updated?: number;
   final?: number;
@@ -134,7 +119,7 @@ export type Totals = {
 export type Audit = { at: number; action: string; id?: string; reason?: string; detail?: string };
 export type State = {
   enabled?: boolean;
-  paused?: boolean;
+  publishedIds?: string[];
   incident?: string;
   updated?: number;
   final?: number;

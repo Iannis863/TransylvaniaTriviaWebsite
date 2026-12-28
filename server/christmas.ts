@@ -1,17 +1,10 @@
 import type { Express, RequestHandler } from "express";
 import type { Pool } from "pg";
 import { pool } from "./db.js";
-import { rateLimit } from "./security.js";
+import { closeoutPage } from "./christmas-page.js";
 import { bucharestDateKey } from "../shared/event-time.js";
-import { regulation } from "../shared/christmas-rules.js";
 import {
-  consent,
-  cutoff,
-  day,
-  declaration,
-  identity,
-  submission,
-  version,
+  cutoff, retentionAt,
   type Audit,
   type Dashboard,
   type Entry,
@@ -39,8 +32,7 @@ function postgres(pool: Pool): Transaction {
     }
   };
 }
-const snapshot = JSON.stringify({ regulation, declaration, consent });
-type Gate = { state: State; reference_value: string | null; rules: string | null; version: string | null };
+type Gate = { state: State; reference_value: string | null };
 async function entries(db: Tx): Promise<Entry[]> {
   const { rows } = await db.query(`SELECT seq::text AS id, (extract(epoch from received_at)*1000)::float8 AS at,
     platform,handle,canonical,estimate,source,opt_in AS "optIn",excluded,review,rules_version AS version,
@@ -48,67 +40,14 @@ async function entries(db: Tx): Promise<Entry[]> {
     (extract(epoch from choice_at)*1000)::float8 AS chosen FROM christmas_entries ORDER BY received_at,seq`);
   return rows;
 }
-function asCsv(rows: Entry[]) {
-  const cell = (value: unknown) => {
-    const str = String(value ?? "");
-    const safe = /^[\s\u0000-\u001f]*[=+\-@＝＋－＠]/.test(str) ? "'" + str : str;
-    return '"' + safe.replaceAll('"', '""') + '"';
-  };
-  return [
-    [
-      "Ordine",
-      "UTC",
-      "Platformă",
-      "Cont",
-      "Estimare",
-      "Sursă",
-      "Regulament",
-      "Declarație UTC",
-      "Informare",
-      "Acord inițial",
-      "Alegere UTC",
-      "Retras UTC",
-      "Exclus",
-      "Validat",
-      "Echipă",
-      "Ediție",
-      "Transfer",
-      "Folosit UTC",
-    ],
-    ...rows.map((r) => {
-      const v = r.review,
-        t = v.ticket;
-      const iso = (n?: number) => (n ? new Date(n).toISOString() : "");
-      return [
-        r.id,
-        iso(r.at),
-        r.platform,
-        r.handle,
-        r.estimate,
-        r.source,
-        r.version,
-        iso(r.accepted),
-        r.notice,
-        r.optIn,
-        iso(r.chosen),
-        iso(v.withdrawn),
-        r.excluded,
-        iso(v.verified),
-        t?.team,
-        t?.edition,
-        t?.transfer,
-        iso(t?.redeemed),
-      ];
-    }),
-  ]
-    .map((row) => row.map(cell).join(","))
-    .join("\r\n");
+function complete(s: State, pending: Pending[]) {
+  return !!(s.removed && !s.removal && (s.archived || s.purged) && !pending.length);
 }
 
 // Start a day early so the daily job can meet the 90-day upper bound.
 async function clean(db: Tx, s: State, rows: Entry[], now: number) {
   s.cleanup = now;
-  if (!s.final || now < s.final + 89 * day) return;
+  if (!s.final || now < retentionAt(s.final, 89)) return;
   const today = bucharestDateKey(new Date(now));
   if (s.purged) {
     // Retained waivers cease to justify storage once their exceptional edition passes.
@@ -134,12 +73,13 @@ async function clean(db: Tx, s: State, rows: Entry[], now: number) {
       appeal,
       replyBy,
       estimate: appeal ? r.estimate : undefined,
-      ticket: valid ? { team: ticket.team, transfer: ticket.transfer, edition: ticket.edition } : undefined,
+      ticket: valid ? { team: ticket.team, transfer: ticket.transfer, edition: ticket.edition, fallback: ticket.fallback } : undefined,
     };
     await db.query("INSERT INTO christmas_outstanding VALUES ($1,$2)", [r.id, JSON.stringify(item)]);
   }
   await db.query("DELETE FROM christmas_entries");
   await db.query("DELETE FROM christmas_audit");
+  delete s.publishedIds;
   delete s.incident;
   s.purged = now;
 }
@@ -152,11 +92,19 @@ export class Christmas {
     const tx = this.transact;
     requireThat(tx, "Baza de date nu este conectată.");
     return tx(async (db) => {
-      const g: Gate = (await db.query("SELECT * FROM christmas_campaign FOR " + (write ? "UPDATE" : "SHARE"))).rows[0];
+      const g: Gate = (await db.query("SELECT state,reference_value FROM christmas_campaign FOR " + (write ? "UPDATE" : "SHARE"))).rows[0];
       // clock_timestamp(), unlike now(), is sampled after any wait for the ordering lock.
       const now =
         this.clock?.() ??
         Number((await db.query("SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS ms")).rows[0].ms);
+      // Legacy publications recorded the approved order in the existing audit log.
+      // Keep that order stable between a rejection and an explicit reserve announcement.
+      if (g.state.updated && !g.state.publishedIds && !g.state.purged) {
+        const publication = await db.query(`SELECT event->>'detail' AS ids FROM christmas_audit
+          WHERE event->>'action' IN ('publish','final') ORDER BY id DESC LIMIT 1`);
+        const ids = publication.rows[0]?.ids;
+        if (typeof ids === "string" && /^\d+(, \d+){0,4}$/.test(ids)) g.state.publishedIds = ids.split(", ");
+      }
       return fn(db, g, now);
     });
   }
@@ -164,43 +112,18 @@ export class Christmas {
     if (!this.transact) return { phase: "disabled", now: Date.now() };
     return this.locked(false, async (db, g, now) => {
       const s = g.state;
-      const count =
-        phase(s, now) === "open"
-          ? Number((await db.query("SELECT count(*) AS n FROM christmas_entries WHERE NOT excluded")).rows[0].n)
-          : undefined;
-      const show = s.updated && (!s.final || now < s.final + 30 * day);
-      return project(s, now, g.reference_value ?? "", show ? await entries(db) : [], count);
-    });
-  }
-  async submit(input: unknown) {
-    const parsed = submission.safeParse(input);
-    requireThat(parsed.success, "Verifică platforma, contul, estimarea și declarația.");
-    const e = parsed.data;
-    const { handle, canonical } = identity(e.platform, e.handle)!;
-    return this.locked(true, async (db, g, now) => {
-      requireThat(
-        phase(g.state, now) === "open" && g.reference_value && g.rules === snapshot && g.version === e.version,
-        "Înscrierile nu sunt disponibile. Reîncarcă pagina.",
-      );
-      const message =
-        "Nu am putut confirma înscrierea. Dacă ai trimis deja sau contul este contestat, scrie la contact@transilvaniatrivia.ro.";
-      const args = [e.receipt, e.platform, handle, canonical, e.estimate, e.source, e.optIn, version, now];
-      const result = await db.query(
-        `INSERT INTO christmas_entries(receipt,platform,handle,canonical,estimate,source,opt_in,
-        rules_version,notice_version,received_at,accepted_at,choice_at)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8,to_timestamp($9::float8/1000),to_timestamp($9::float8/1000),to_timestamp($9::float8/1000))
-        ON CONFLICT DO NOTHING RETURNING seq`,
-        args,
-      );
-      if (!result.rows.length) {
-        const retry = await db.query(
-          `SELECT 1 FROM christmas_entries WHERE receipt=$1 AND platform=$2 AND handle=$3 AND canonical=$4
-          AND estimate=$5 AND source=$6 AND opt_in=$7 AND rules_version=$8 AND NOT excluded`,
-          args.slice(0, 8),
-        );
-        requireThat(retry.rows.length, message);
+      const ended = !!s.final && now >= retentionAt(s.final, 30);
+      const rows = s.updated && !s.purged ? await entries(db) : [];
+      const status = project(s, now, g.reference_value ?? "", rows);
+      if (ended) {
+        const pending: Pending[] = (await db.query("SELECT details FROM christmas_outstanding")).rows.map(r => r.details);
+        const appeal = rows.some(r => r.review.appeal) || pending.some(p => p.appeal);
+        const outstanding = rows.some(r => r.review.verified && !r.excluded &&
+          !r.review.ticket?.redeemed && !r.review.ticket?.expired);
+        status.retireResults = !appeal;
+        status.retireRules = !appeal && !outstanding && !pending.length;
       }
-      return { accepted: true };
+      return status;
     });
   }
   async dashboard(): Promise<Dashboard> {
@@ -223,11 +146,12 @@ export class Christmas {
         rows = await entries(db);
       const audit = (await db.query("SELECT event FROM christmas_audit ORDER BY id DESC")).rows.map((r) => r.event);
       const pending = (await db.query("SELECT details FROM christmas_outstanding")).rows.map((r) => r.details);
+      requireThat(!complete(s, pending), "Închiderea s-a încheiat.");
       const ranking = now >= cutoff && g.reference_value ? rank(rows, g.reference_value).map((r) => r.id) : [];
       return {
         db: true,
         frozen: !!g.reference_value,
-        phase: phase(s, now),
+        phase: phase(s),
         state: s,
         now,
         totals: s.totals ?? totals(rows),
@@ -251,16 +175,11 @@ export class Christmas {
       const pending: Pending[] = (await db.query("SELECT details FROM christmas_outstanding")).rows.map(
         (r) => r.details,
       );
+      if (scheduled && complete(s, pending) && s.purged) return;
+      if (!scheduled) requireThat(!complete(s, pending), "Închiderea s-a încheiat.");
       const original = rows.map((r) => JSON.stringify(r));
       const ranked = now >= cutoff && g.reference_value ? rank(rows, g.reference_value) : [];
       const detail = scheduled ? undefined : moderate(s, rows, pending, ranked, c, now);
-      if (c.action === "enable") {
-        await db.query("UPDATE christmas_campaign SET reference_value=$1,rules=$2,version=$3", [
-          c.reference,
-          snapshot,
-          version,
-        ]);
-      }
       for (const [i, r] of rows.entries()) {
         if (original[i] !== JSON.stringify(r))
           await db.query("UPDATE christmas_entries SET handle=$2,canonical=$3,excluded=$4,review=$5 WHERE seq=$1", [
@@ -276,7 +195,7 @@ export class Christmas {
         if (!p.appeal && !p.ticket) await db.query("DELETE FROM christmas_outstanding WHERE seq=$1", [p.id]);
         else await db.query("UPDATE christmas_outstanding SET details=$2 WHERE seq=$1", [p.id, JSON.stringify(p)]);
       }
-      if (c.action === "cleanup" || (s.final && now >= s.final + 89 * day && !s.purged)) await clean(db, s, rows, now);
+      if (c.action === "cleanup" || (s.final && now >= retentionAt(s.final, 89) && !s.purged)) await clean(db, s, rows, now);
       if (!s.purged) {
         const event: Audit = {
           at: now,
@@ -319,11 +238,18 @@ export function registerChristmas(app: Express, auth: RequestHandler, service = 
     "/api/christmas",
     route(() => service.status()),
   );
-  app.post(
-    "/api/christmas",
-    rateLimit(180, 60000),
-    route((input) => service.submit(input)),
-  );
+  app.post("/api/christmas", (_req, res) => {
+    res.set("Cache-Control", "no-store").status(410).json({ message: "Înscrierile s-au încheiat." });
+  });
+  app.get(["/pariudecraciun", "/pariudecraciun/regulament"], async (req, res, next) => {
+    res.set({ "X-Robots-Tag": "noindex, nofollow, noarchive", "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" });
+    try {
+      const rules = /\/regulament\/?$/i.test(req.path);
+      const data = await service.status();
+      if (rules ? data.retireRules : data.retireResults) return res.redirect(302, "/");
+      res.type("html").send(closeoutPage(data, rules));
+    } catch (error) { next(error); }
+  });
   app.get(
     "/api/admin/christmas",
     auth,
@@ -333,10 +259,5 @@ export function registerChristmas(app: Express, auth: RequestHandler, service = 
     "/api/admin/christmas",
     auth,
     route((input) => service.change(input)),
-  );
-  app.get(
-    "/api/admin/christmas/export",
-    auth,
-    route(async () => ({ csv: asCsv((await service.dashboard()).entries) })),
   );
 }

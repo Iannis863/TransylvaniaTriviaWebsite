@@ -54,7 +54,7 @@ export interface Delivery {
 }
 export interface MailContext {
   editionId?: string; revision?: number; oldDetails?: string; oldCount?: number; count?: number;
-  edition?: string; promotion?: { occupied: number; remaining: number; late: boolean };
+  edition?: string; promotion?: { occupied: number; remaining: number; late: boolean; manual?: boolean };
 }
 export function eventHour(date: Date, hour: number) {
   const { year, month, day } = bucharestParts(date);

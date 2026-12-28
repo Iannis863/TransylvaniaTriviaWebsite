@@ -46,15 +46,15 @@ export function feeLine(count: number, custom?: string, ro = true) {
 }
 
 export function buildWaitlistAlert(teamName: string, memberCount: number, eventDate: Date, edition: string,
-  promotion?: { occupied: number; remaining: number; late: boolean }, copy?: EmailCopy): EmailPayload {
-  const title = promotion ? "Promovare automată" : "O echipă nouă pe lista de așteptare";
+  promotion?: { occupied: number; remaining: number; late: boolean; manual?: boolean }, copy?: EmailCopy): EmailPayload {
+  const title = promotion ? (promotion.manual ? "Promovare manuală" : "Promovare automată") : "O echipă nouă pe lista de așteptare";
   const detail = `${teamName} · ${memberCount} ${memberCount === 1 ? "jucător" : "jucători"} · ${edition} · ${formatEventDate(eventDate, "ro")} (ora României)`;
   const message = promotion ? `${promotion.late ? "PROMOVARE TÂRZIE · " : ""}Mese ocupate: ${promotion.occupied}. Echipe rămase în așteptare: ${promotion.remaining}.`
     : "Când se eliberează o masă, confirmarea se face automat în ordinea înscrierilor.";
   const url = EMAIL_WEBSITE_URL + "/admin";
   const lines = [copy?.message, detail, message].filter(Boolean) as string[];
   return {
-    to: CONTACT_EMAIL, subject: (copy?.subject || (promotion ? "Promovare automată · " : "Listă de așteptare — ") + teamName).replace(/[\r\n]/g, " "),
+    to: CONTACT_EMAIL, subject: (copy?.subject || (promotion ? title + " · " : "Listă de așteptare — ") + teamName).replace(/[\r\n]/g, " "),
     text: [title, ...lines, url].join("\n"),
     html: brandedEmail({
       title, language: "ro", label: "ÎNSCRIERI", preheader: detail,

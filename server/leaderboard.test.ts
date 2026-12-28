@@ -278,3 +278,31 @@ test("rename reviews cover both records, reject stale confirmations and collisio
   assert.equal((await view(source)).rows.length,3);
   assert.deepEqual(await source.getLeaderboardIdentities(),[old,current,other]);
 });
+
+test("Season I through edition 11, identical upload, absent versus zero, linked team total", async () => {
+  const source = new MemStorage();
+  const captain = await source.createUser({ name:"Captain", email:"leader@example.test", role:"MEMBER" });
+  const teammate = await source.createUser({ name:"Teammate", email:"member@example.test", role:"MEMBER" });
+  const team = await source.createTeam({name:"Synthetic Eleven", leaderId:captain.id, inviteCode:"ELEVEN"});
+  await source.updateUserTeam(teammate.id, team.id);
+  const headers = Array.from({length:11}, (_,i) => "Edition " + (i+1));
+  const file = await workbook(["Team", ...headers, "Total"], [
+    [team.name, 1,2,3,4,5,6,7,8,9,10,11,66],
+    ["Zero", ...Array(9).fill(null),0,null,0],
+    ["Absent", ...Array(10).fill(null),11,11],
+  ]);
+  const now = new Date("2026-12-28T10:00:00+02:00");
+  for (let i=0;i<2;i++) {
+    await publish(source,file,2026,1,now);
+    const board = await view(source);
+    assert.equal(board.seasons[0].editions.length,11);
+    assert.equal(board.rows.length,3);
+    const mine = board.rows.filter(row => row.teamId === team.id);
+    assert.equal(mine.length,1);
+    assert.equal(mine[0].total,6600);
+    assert.equal(mine[0].scores["2026-s1:e1"],100);
+    assert.equal(mine[0].scores["2026-s1:e11"],1100);
+    assert.deepEqual(leaderboardStandings(board,"2026-s1",10).map(r=>r.visibleTotal),[1000,0]);
+    assert.deepEqual(leaderboardStandings(board,"2026-s1",11).map(r=>r.visibleTotal),[1100,1100]);
+  }
+});

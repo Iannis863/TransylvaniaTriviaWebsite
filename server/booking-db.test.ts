@@ -5,6 +5,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { uuid_ossp } from "@electric-sql/pglite/contrib/uuid_ossp";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Pool } from "pg";
+import { seedLogos } from "./logos.js";
 import { DatabaseStorage } from "./storage.js";
 import { NotificationService } from "./notifications.js";
 import { removeBooking, releaseTable } from "./booking.js";
@@ -23,6 +24,13 @@ test("disposable PostgreSQL upgrades preserve mail history, roll back releases a
   await pg.exec(sql);
   await pg.exec(sql);
   const source = new DatabaseStorage(drizzle(pg));
+  await seedLogos(source);
+  const settings = (await source.readHomeContent()).logos!;
+  settings.windows[0].enabled = false;
+  await source.writeContent("logos",settings);
+  const restarted = new DatabaseStorage(drizzle(pg));
+  await seedLogos(restarted);
+  assert.deepEqual((await restarted.readHomeContent()).logos,settings);
   assert.equal((await source.getRegistration("legacy"))?.reminderSent, true);
   assert.equal((await pg.query("SELECT id FROM app_email_deliveries WHERE sent_at IS NOT NULL")).rows.length, 1);
   const pool = {

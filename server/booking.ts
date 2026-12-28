@@ -52,7 +52,8 @@ export async function approveTeam(source: IStorage, id: string): Promise<Registr
   const eventId = customEventIdFromRegistrationKey(registration.editionId);
   const event = eventId ? await source.getCustomEvent(eventId) : undefined;
   if (!(await eventInfo(source, registration)).active) throw new Error("EVENT_CLOSED");
-  const confirmed = (await source.getRegistrations(registration.editionId)).filter(item => item.status === "CONFIRMED").length;
+  const bookings = await source.getRegistrations(registration.editionId);
+  const confirmed = bookings.filter(item => item.status === "CONFIRMED").length;
   const previous = event ? undefined : await source.getEditionCapacityOverride(registration.editionId);
   const policy = event ? undefined : policyFor(await source.readContent<Calendar>("calendar"), registration.editionId, previous);
   if (event && confirmed >= event.maxTeams) {
@@ -63,7 +64,10 @@ export async function approveTeam(source: IStorage, id: string): Promise<Registr
   if (!event) await source.setEditionCapacityOverride(registration.editionId, expandedCapacity(confirmed + 1, previous, policy));
   if (result) {
     await source.invalidateMail(id, ["waitlist", "waitlist-admin"]);
-    await stageBooking(source, result, "promotion");
+    await stageBooking(source, result, "promotion", { promotion: {
+      manual: true, occupied: confirmed + 1, remaining: bookings.length - confirmed - 1,
+      late: Date.now() >= +cutoff(registration.eventDate),
+    } });
     await fillTables(source, registration.editionId);
   }
   return result;

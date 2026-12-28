@@ -1,7 +1,9 @@
+import { logoUrl } from "@shared/logos";
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Gift, Check, ChevronLeft, ChevronRight, LockKeyhole, Plus, Trash2 } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { t, useLanguage } from "@/lib/i18n";
+import AdminLogos from "./AdminLogos";
 import { displayVenue, prizeGiftIcon, renderCopy, type Bilingual, type Library, type Preset, type Section, type Venue } from "@shared/website";
 import { prepareCustomEventLogo } from "@/lib/custom-event-logo";
 
@@ -22,7 +24,7 @@ function Preview({ item, venue }: { item: Preset; venue: Venue }) {
   const language = useLanguage();
   switch (item.section) {
     case "venue": return <div><p className="font-heading text-2xl tracking-wide text-amber-300">{item.value.name}</p><p>{item.value.address}</p></div>;
-    case "logo": return <img className="size-28 object-contain" src={item.value} alt={item.label} loading="lazy" />;
+    case "logo": return <img className="size-28 object-contain" src={item.value === "/logo-hero.webp" ? logoUrl("Logo") : item.value} alt={item.label} loading="lazy" />;
     case "title": return <p className="font-heading text-2xl tracking-wide text-gold-gradient">{renderCopy(item.value, venue, language)}</p>;
     case "subtitle": return <p>{renderCopy(item.value, venue, language).split(/(\*\*.+?\*\*)/g).map((text, i) => i % 2 ? <strong key={i}>{text.slice(2, -2)}</strong> : text)}</p>;
     case "prizes": return <div className="grid w-full grid-cols-3 gap-2">{item.value.map((prize, i) =>
@@ -205,7 +207,7 @@ function Picker({ section, library, venue, change, busy }: {
       {items.length > 1 && <button className="grid size-10 shrink-0 place-items-center rounded-full text-amber-300 hover:bg-purple-800/40 disabled:opacity-30" disabled={index === items.length - 1} aria-label={t("Configurația următoare")} onClick={() => step(1)}><ChevronRight /></button>}
     </div>
     <div aria-live="polite" className="flex items-center gap-2 text-sm text-purple-200"><span className="min-w-0 flex-1 break-words">{item.label}</span>
-      {active && section !== "subtitle" && <span className="inline-flex items-center gap-1 text-xs text-emerald-300"><Check className="size-4" />{t("Pe site")}</span>}
+      {active && section !== "subtitle" && <span className="inline-flex items-center gap-1 text-xs text-emerald-300"><Check className="size-4" />{section === "logo" && item.value === "/logo-hero.webp" ? "Presetare" : t("Pe site")}</span>}
       <span className="text-xs tabular-nums text-purple-300">{index + 1} / {items.length}</span>
     </div>
     <div className="flex flex-wrap gap-2">
@@ -246,6 +248,7 @@ export default function AdminWebsite({ api }: { api: Api }) {
   }
   return <div className="space-y-4 pb-20">
     <h2 className="text-xl font-bold text-white">Website</h2>
+    <AdminLogos api={api} preset={library.presets.find(item => item.section === "logo" && item.id === library.selected.logo)?.value as string} />
     <p className="text-sm text-purple-200">{t("Glisează pentru previzualizare. Apasă „Activează” pentru a publica. Locația se schimbă peste tot, inclusiv în emailurile noi ale quizului săptămânal.")}</p>
     <div className="grid gap-4 md:grid-cols-2">
       {(Object.keys(sections) as Section[]).map(section => <Picker key={section} section={section} library={library} venue={venue} busy={busy} change={change} />)}

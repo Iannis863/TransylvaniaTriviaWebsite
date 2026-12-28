@@ -261,7 +261,7 @@ test('an unavailable uploaded logo falls back to the static artwork', async ({ p
   });
   await page.goto('/');
   await expect(page.locator('#registration form')).toBeVisible();
-  await expect(page.locator('#hero img')).toHaveAttribute('src', '/logo-hero.webp');
+  await expect(page.locator('#hero img')).toHaveAttribute('src', '/logos/Logo.webp?v=2');
   await expect.poll(() => page.locator('#hero img').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
 });
 

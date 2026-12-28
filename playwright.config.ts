@@ -9,6 +9,7 @@ export default defineConfig({
   reporter: 'list',
   use: {
     baseURL: 'http://127.0.0.1:4177',
+    proxy: { server: 'http://127.0.0.1:1', bypass: '127.0.0.1,localhost' },
     channel: process.env.PLAYWRIGHT_CHANNEL === 'chromium' ? undefined : process.env.PLAYWRIGHT_CHANNEL || 'chrome',
     reducedMotion: 'reduce',
     trace: 'retain-on-failure',

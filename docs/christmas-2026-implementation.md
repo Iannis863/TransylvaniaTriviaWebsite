@@ -1,3 +1,5 @@
+> Document istoric. Înscrierile, lansarea, simularea și exportul au fost retrase. Folosește [procedura de închidere](priority-1.md).
+
 # Pariul de Crăciun 2026 · Implementation report
 
 **Release of 23 December 2026.** The campaign defaults to disabled. The organizer must freeze the real reference and schedule the opening before 17:50 Bucharest time. The release contains no real reference or participant data. The [Romanian operator guide](pariul-de-craciun-2026.md) includes the launch checklist, preview steps, moderation and redemption instructions, masked social copy and deletion schedule.

@@ -62,7 +62,8 @@ test("no traffic after booking, missed noon, simultaneous runs, delayed and late
   assert.deepEqual(sent.filter(p => p.subject.startsWith("Ne vedem")).map(p => p.to), [early.email]);
   assert.equal(sent.filter(p => p.subject.startsWith("S-a eliberat")).length, 1);
   assert.equal(sent.filter(p => p.subject.startsWith("Masa voastră")).length, 3);
-  assert.ok(sent.every(p => p.text.includes("19:45 · 20:00") && p.text.includes("10 lei/persoană") && p.text.includes("cash sau card")));
+  assert.equal(sent.filter(p=>p.subject.startsWith("Promovare manuală")).length,1);
+  assert.ok(sent.filter(p=>p.to.endsWith("@example.test")).every(p => p.text.includes("19:45 · 20:00") && p.text.includes("10 lei/persoană") && p.text.includes("cash sau card")));
   assert.equal((await source.getRegistration(early.id))!.reminderSent, true);
 });
 
@@ -177,9 +178,9 @@ test("scanner requests, strict updates, stale submissions, cancellation race and
   assert.equal((await request(key)).status, 404);
   const another = await storage.createRegistration(booking("Timer"));
   const link = (await managementUrl(storage, another, another.email, before))!.split("#")[1];
-  t.mock.timers.setTime(+cutoff(eventDate) - 1);
+  t.mock.timers.setTime(+cutoff(eventDate) - 1000);
   assert.equal((await request(link, edit)).status, 200);
-  for (const delta of [0, 1]) {
+  for (const delta of [0, 1, 1000]) {
     t.mock.timers.setTime(+cutoff(eventDate) + delta);
     assert.equal((await (await request(link)).json()).closed, true);
     assert.equal((await request(link, cancel)).status, 409);
@@ -262,4 +263,18 @@ test("event cancellation blocks subsequent promotion, individual cancellation an
   const deliveries = (await mail.listDeliveries()).filter(x => x.context?.editionId === editionId && !x.cancelledAt);
   assert.deepEqual(deliveries.map(x => x.kind), ["event-cancelled", "event-cancelled"]);
   assert.ok(deliveries.every(x => !x.payload.text.includes("Gestionează")));
+});
+
+test("two simultaneous releases fill exactly two places, each with a separate durable organiser alert", async t => {
+  t.mock.timers.enable({ apis:["Date"], now:before });
+  const source = new MemStorage();
+  await source.setEditionCapacityOverride("wednesday",2);
+  const [a,b,...queue] = await Promise.all(["a","b","c","d","e"].map(name => source.createRegistrationWithinCapacity(booking(name),2)));
+  queue.sort((a,b)=>a.id.localeCompare(b.id));
+  await Promise.all([removeBooking(source,a.id), removeBooking(source,b.id)]);
+  const rows = await source.getRegistrations();
+  assert.deepEqual(rows.filter(r=>r.status==="CONFIRMED").map(r=>r.id).sort(), queue.slice(0,2).map(r=>r.id));
+  for (const kind of ["promotion","promotion-admin"]) {
+    assert.equal([...source.memoryMail.values()].filter(item=>item.kind===kind).length,2);
+  }
 });

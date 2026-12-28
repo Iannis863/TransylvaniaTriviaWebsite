@@ -10,9 +10,7 @@
     <link rel="icon" type="image/png" href="/favicon.png?v=2" />
     <script>
       if (location.pathname === "/" && location.hash !== "#team" && !new URLSearchParams(location.search).has("join")) {
-        // The small local brand mark can paint even while the database wakes up.
-        const mark = new Image();
-        mark.src = "/logo-small.webp";
+        window.scheduleStarted = performance.now();
         window.initialSchedule = fetch("/api/schedule/current", { signal: AbortSignal.timeout?.(12000) }).then(async response => {
           if (!response.ok) return null;
           const schedule = await response.json();

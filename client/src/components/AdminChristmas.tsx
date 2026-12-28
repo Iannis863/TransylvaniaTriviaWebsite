@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CampaignPreview } from "@/pages/Christmas";
-import { day, editions, names, opens, stamp, type Dashboard, type Entry, type Pending } from "@shared/christmas";
+import { bucharestInputToISO } from "@shared/custom-events";
+import { day, editions, names, retentionAt, stamp, type Dashboard, type Entry, type Pending } from "@shared/christmas";
 
 type Api = (method: string, path: string, body?: unknown) => Promise<any>;
 type Run = (action: string, fields?: Record<string, unknown>) => void;
@@ -12,17 +12,13 @@ const primary = "rounded-lg bg-amber-300 px-4 py-2 font-bold text-purple-950 dis
 const input = "rounded-lg bg-black/50 border border-purple-500/60 px-3 py-2 text-white min-w-0 max-w-full";
 const labels = {
   disabled: "Inactiv",
-  scheduled: "Programat",
-  open: "Deschis",
   closed: "În așteptarea rezultatelor",
   provisional: "Rezultate provizorii",
   final: "Rezultate finale",
   archived: "Arhivat",
 };
 const actions: Record<string, string> = {
-  enable: "Activare",
-  pause: "Suspendare",
-  resume: "Reluare",
+  reject: "Respingere",
   exclude: "Excludere",
   restore: "Restabilire",
   duplicate: "Duplicat confirmat",
@@ -44,10 +40,7 @@ const actions: Record<string, string> = {
   cleanup: "Curățare",
 };
 function reason(run: Run, action: string, fields: Record<string, unknown> = {}) {
-  const message = ["pause", "resume"].includes(action)
-    ? "Mesaj public despre incident sau soluție. Fără date personale."
-    : "Motiv verificat sau decizie motivată. Nu copia mesaje ori date personale.";
-  const reason = prompt(message)?.trim();
+  const reason = prompt("Motiv verificat sau decizie motivată. Nu copia mesaje ori date personale.")?.trim();
   if (reason) run(action, { ...fields, reason });
 }
 function Ticket({ item, run }: { item: Pending; run: Run }) {
@@ -236,7 +229,11 @@ function Row({ r, data, run, place }: { r: Entry; data: Dashboard; run: Run; pla
               onSubmit={(e) => {
                 e.preventDefault();
                 const value = new FormData(e.currentTarget).get("time");
-                run("claim", { id, initiated: Date.parse(value + "+02:00") });
+                try {
+                  const local = String(value);
+                  const minutes = Date.parse(bucharestInputToISO(local.slice(0, 16)));
+                  run("claim", { id, initiated: minutes + Number(local.slice(17) || 0) * 1000 });
+                } catch { window.alert("Verifică ora României."); }
               }}
             >
               <label>
@@ -264,8 +261,7 @@ function Row({ r, data, run, place }: { r: Entry; data: Dashboard; run: Run; pla
 }
 export default function AdminChristmas({ api }: { api: Api }) {
   const [data, setData] = useState<Dashboard>();
-  const [preview, setPreview] = useState(false),
-    [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const alert = useRef<HTMLParagraphElement>(null);
   const load = useCallback(async () => {
@@ -273,6 +269,7 @@ export default function AdminChristmas({ api }: { api: Api }) {
     try {
       setData(await api("GET", url));
     } catch (e) {
+      setData(undefined);
       setError((e as Error).message);
     }
   }, [api]);
@@ -294,18 +291,6 @@ export default function AdminChristmas({ api }: { api: Api }) {
       setBusy(false);
     }
   };
-  async function download() {
-    try {
-      const { csv } = await api("GET", url + "/export");
-      const link = document.createElement("a");
-      link.href = URL.createObjectURL(new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8" }));
-      link.download = "pariul-privat.csv";
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  }
   const s = data?.state;
   const ids = data?.ranking.slice(0, 5);
   const position = new Map(data?.ranking.map((id, i) => [id, i + 1]));
@@ -316,23 +301,13 @@ export default function AdminChristmas({ api }: { api: Api }) {
         <button className={button} onClick={() => load()}>
           Reîncarcă
         </button>
-        <button className={primary} onClick={() => setPreview(!preview)}>
-          {preview ? "Închide previzualizarea" : "Previzualizare activă"}
-        </button>
       </div>
       {error && (
         <p ref={alert} tabIndex={-1} role="alert" className="text-rose-200">
           {error}
         </p>
       )}
-      {preview ? (
-        <div className={box}>
-          <p className="text-center text-amber-300">Simulare locală · timp și contor fictive · fără salvare</p>
-          <CampaignPreview />
-        </div>
-      ) : (
-        data &&
-        s && (
+      {data && s && (
           <>
             <div className={box}>
               <p>
@@ -345,56 +320,7 @@ export default function AdminChristmas({ api }: { api: Api }) {
                   Regulament v3
                 </a>
               </p>
-              {!data.db ? (
-                <p>Fără conexiune la baza de date. Este disponibilă simularea.</p>
-              ) : !s.enabled ? (
-                data.now >= opens ? (
-                  <p>Data de început a trecut. Actualizează calendarul și regulamentul înainte de lansare.</p>
-                ) : (
-                  <form
-                    className="space-y-3"
-                    autoComplete="off"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      const f = new FormData(e.currentTarget);
-                      if (f.get("reference") !== f.get("repeat")) return setError("Răspunsurile nu coincid.");
-                      if (confirm("Blochezi definitiv răspunsul și programezi deschiderea publică?")) {
-                        run("enable", { reference: f.get("reference"), confirmed: true });
-                        e.currentTarget.reset();
-                      }
-                    }}
-                  >
-                    <div className="flex flex-wrap gap-2">
-                      {["reference", "repeat"].map((name, i) => (
-                        <input
-                          key={name}
-                          type="password"
-                          autoComplete="new-password"
-                          name={name}
-                          inputMode="numeric"
-                          pattern="[0-9]{1,32}"
-                          required
-                          placeholder={i ? "Repetă răspunsul" : "Răspuns privat"}
-                          aria-label={i ? "Repetă răspunsul" : "Răspuns privat"}
-                          className={input}
-                        />
-                      ))}
-                    </div>
-                    <label className="block">
-                      <input type="checkbox" required /> Am verificat răspunsul, calendarul, regulamentul,
-                      organizatorul, încadrarea concursului, datele personale, furnizorii, transferurile, drepturile,
-                      linkurile și inboxurile.
-                    </label>
-                    <button className={primary}>Blochează răspunsul și programează</button>
-                  </form>
-                )
-              ) : (
-                ["scheduled", "disabled", "open"].includes(data.phase) && (
-                  <button className={button} onClick={() => reason(run, s.paused ? "resume" : "pause")}>
-                    {s.paused ? "Reia cu explicație" : "Suspendă pentru incident"}
-                  </button>
-                )
-              )}
+              {!data.db && <p>Fără conexiune la baza de date.</p>}
               {s.incident && <p>{s.incident}</p>}
             </div>
             <div className={box}>
@@ -420,11 +346,6 @@ export default function AdminChristmas({ api }: { api: Api }) {
                   </p>
                 </div>
               ))}
-              {!!data.entries.length && (
-                <button className={button} onClick={download}>
-                  Descarcă CSV privat
-                </button>
-              )}
             </div>
             {data.db && (
               <div className={box}>
@@ -433,11 +354,11 @@ export default function AdminChristmas({ api }: { api: Api }) {
                 </p>
                 {s.final && (
                   <p>
-                    Eliminare postări până la {stamp(s.final + 30 * day)} · Curățare programată din{" "}
-                    {stamp(s.final + 89 * day)}
+                    Eliminare postări până la {stamp(retentionAt(s.final, 30))} · Curățare programată din{" "}
+                    {stamp(retentionAt(s.final, 89))}
                   </p>
                 )}
-                {(s.removal || (s.final && data.now >= s.final + 30 * day && !s.removed)) && (
+                {(s.removal || (s.final && data.now >= retentionAt(s.final, 30) && !s.removed)) && (
                   <button className={primary} onClick={() => run("removed")}>
                     Elimină acum datele din postări și confirmă aici
                   </button>
@@ -497,7 +418,10 @@ export default function AdminChristmas({ api }: { api: Api }) {
                     Soluționează contestația · {stamp(item.replyBy)}
                   </button>
                 ) : (
-                  <Ticket item={item} run={run} />
+                  <>
+                    <button className={button} onClick={() => reason(run, "appeal", { id: item.id })}>Deschide contestație</button>
+                    <Ticket item={item} run={run} />
+                  </>
                 )}
               </div>
             ))}
@@ -511,12 +435,11 @@ export default function AdminChristmas({ api }: { api: Api }) {
               <summary className="cursor-pointer">Jurnal decizii ({data.audit.length})</summary>
               {data.audit.map((e, i) => (
                 <p key={i}>
-                  {stamp(e.at)} · {actions[e.action]} {e.id && "#" + e.id} {e.detail} {e.reason}
+                  {stamp(e.at)} · {actions[e.action] ?? e.action} {e.id && "#" + e.id} {e.detail} {e.reason}
                 </p>
               ))}
             </details>
           </>
-        )
       )}
     </fieldset>
   );

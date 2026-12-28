@@ -2,7 +2,7 @@ import { multilingual } from './languages';
 import { test, expect, type Page } from "@playwright/test";
 
 async function admin(page: Page) {
-  await page.route("**/api/**", route => route.continue({ headers: { ...route.request().headers(), "x-forwarded-for": "192.0.2.155" } }));
+  await page.route("**/api/**", route => route.continue({ headers: { ...route.request().headers(), "x-forwarded-for": test.info().project.name === "mobile" ? "192.0.2.213" : "192.0.2.155" } }));
   await page.goto("/admin");
   await page.getByLabel("Parolă de Administrator").fill("browser-test-admin");
   await page.getByRole("button", { name: "Autentifică-te", exact: true }).click();
@@ -163,7 +163,7 @@ test("venue presets, artwork, bilingual copy and prizes publish independently an
       await expect(row.getByRole("button", { name: "Activează" })).toHaveCount(0);
       await expect(row).toContainText("Inactiv pe pagina principală");
       await expect(row).not.toContainText("Pe site");
-    } else await expect(row).toContainText("Pe site");
+    } else await expect(row).toContainText(section === "Logo" ? "Presetare" : "Pe site");
     await row.getByRole("button", { name: "Configurația următoare" }).click();
     await row.getByRole("button", { name: "Șterge", exact: true }).click();
     await expect(row).toContainText("1 / 1");

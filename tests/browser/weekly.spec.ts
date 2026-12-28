@@ -10,9 +10,9 @@ const puzzle = {
   timelineEvents:Array.from({length:5}, (_,i) => ({ content:String(i)+"A".repeat(118), year:2000+i })),
   targetPuzzle:{ numbers:[1,2,4], target:7, hint:"Test" },
 };
-test.beforeEach(async ({page}) => {
+test.beforeEach(async ({page}, info) => {
   await page.setExtraHTTPHeaders({"x-forwarded-for":"192.0.2.129"});
-  const {index} = await (await page.request.post("/__test/games",{data:{}})).json();
+  const {index} = await (await page.request.post("/__test/games",{data:{analytics:/^(guest unlock|shared solve)/.test(info.title)}})).json();
   const response = await page.request.put("/api/admin/games/"+index+"?language=ro",{headers,data:puzzle});
   expect(response.ok()).toBe(true);
 });

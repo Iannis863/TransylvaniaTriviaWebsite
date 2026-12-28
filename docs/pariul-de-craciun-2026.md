@@ -1,3 +1,5 @@
+> Document istoric. Înscrierile, lansarea, simularea și exportul au fost retrase. Folosește [procedura de închidere](priority-1.md).
+
 # Pariul de Crăciun 2026 · Ghid pentru organizatori
 
 Campania pornește dezactivată. Acest ghid nu conține răspunsul. Cele două persoane care organizează concursul răspund de verificare, comunicare și acordarea premiilor. Aplicația nu trimite mesaje.

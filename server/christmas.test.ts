@@ -7,18 +7,18 @@ import express from "express";
 import { once } from "node:events";
 import { Christmas, registerChristmas } from "./christmas.js";
 import { rank } from "./christmas-review.js";
-import { day, opens, cutoff, identity, version, submission, type Entry } from "../shared/christmas.js";
+import { day, opens, cutoff, identity, version, retentionAt, type Entry } from "../shared/christmas.js";
 
-const sample = (handle: string, estimate = "900", platform = "instagram", optIn = false) => ({
-  receipt: randomUUID(),
-  platform,
-  handle,
-  estimate,
-  optIn,
-  accepted: true,
-  version,
-  source: "tiktok",
-});
+async function seed(pg: PGlite, handles: string[]) {
+  await pg.exec(`UPDATE christmas_campaign SET reference_value='1000', rules='fixture', version='v3', state='{"enabled":true}'`);
+  for (const [i, handle] of handles.entries()) {
+    const platform = i === 1 ? "facebook" : i === 2 ? "tiktok" : "instagram";
+    await pg.query(`INSERT INTO christmas_entries(receipt, platform, handle, canonical, estimate, source,
+      opt_in, rules_version, notice_version, received_at, accepted_at, choice_at)
+      VALUES ($1,$2,$3,$3,$4,'tiktok',$5,$6,$6,to_timestamp($7),to_timestamp($7),to_timestamp($7))`,
+      [randomUUID(), platform, handle, String(1000+i), !i, version, opens/1000+i]);
+  }
+}
 test("Christmas syntax, source separation and exact ordering", () => {
   for (const name of [
     "mail@host.test",
@@ -31,10 +31,6 @@ test("Christmas syntax, source separation and exact ordering", () => {
     "www.example.com",
   ])
     assert.equal(identity("instagram", name), null);
-  for (const value of ["", "-2", "0", "1e3", " 5", "+4", "5.0", "9".repeat(33)])
-    assert.equal(submission.safeParse(sample("a", value)).success, false);
-  assert.equal(submission.parse(sample("a", "0" + "1".repeat(31))).estimate, "1".repeat(31));
-  assert.equal(submission.parse({ ...sample("a"), source: "other" }).source, "unknown");
   assert.deepEqual(identity("facebook", " @A.b "), { handle: "A.b", canonical: "ab" });
   assert.equal(identity("instagram", "a.b")?.canonical, "a.b");
   const rows = ["1000", "999", "1001", "1001", "1001", "1001", "999"].map(
@@ -65,66 +61,27 @@ test("Christmas serialized PostgreSQL receipts, review, publication, fulfillment
   const status = () => x.status();
   const change = async (action: string, fields = {}) =>
     x.change({ revision: (await panel()).state.revision ?? 0, action, ...fields });
-  const enable = () => change("enable", { reference: "1000", confirmed: true });
-  const first = sample(" @X ", "01000", "instagram", true);
   assert.equal((await status()).phase, "disabled");
-  await assert.rejects(x.submit(first));
-  now = opens;
-  await assert.rejects(enable());
-  now -= 1000;
-  await enable();
-  assert.equal((await status()).phase, "scheduled");
-  await assert.rejects(enable());
+  await assert.rejects(change("enable", {reference:"1000",confirmed:true}));
+  await seed(pg, ["x","b","c","d","e","reserve","fake","sameperson"]);
   await assert.rejects(pg.exec("UPDATE christmas_campaign SET reference_value='99'"));
   await assert.rejects(pg.exec("UPDATE christmas_campaign SET rules='edited'"));
-  await assert.rejects(x.submit(first));
-  now = opens;
-  assert.equal((await status()).phase, "open");
-  await assert.rejects(x.submit({ ...first, accepted: false }));
-  await assert.rejects(x.submit({ ...first, clock: opens }));
-  await assert.rejects(x.submit({ ...first, platform: "youtube" }));
-  await Promise.all([x.submit(first), y.submit(first)]);
-  await assert.rejects(x.submit({ ...first, estimate: "4" }));
   await assert.rejects(pg.exec("UPDATE christmas_entries SET estimate='99'"));
-  assert.equal((await panel()).entries.length, 1);
-  const race = await Promise.allSettled([
-    x.submit(sample("A.B", "999", "facebook")),
-    y.submit(sample("ab", "999", "facebook")),
-  ]);
-  assert.equal(race.filter((r) => r.status === "fulfilled").length, 1);
-  await x.submit(sample("x", "1001", "tiktok"));
-  await x.submit(sample("p", "998"));
-  await x.submit(sample("q", "1002"));
-  await x.submit(sample("reserve", "1002"));
-  await x.submit(sample("fake", "1000"));
-  await x.submit(sample("sameperson", "1000", "tiktok"));
+  assert.equal((await status()).phase, "closed");
+  now = cutoff;
   const [a, b, c, d, e, reserve, fake, duplicate] = (await panel()).entries;
   const reason = "Fixture reason";
   await change("duplicate", { id: duplicate.id, other: a.id, reason });
   await change("appeal", { id: fake.id, reason });
   await change("exclude", { id: fake.id, reason });
-  await x.submit(sample("fake", "7"));
   await change("resolve", { id: fake.id, reason });
   await change("correct", { id: d.id, handle: "corrected", reason });
   const corrected = (await panel()).entries.find((r) => r.id === d.id)!;
   assert.equal(corrected.estimate, d.estimate);
   assert.equal(corrected.at, d.at);
-  assert.equal((await panel()).totals.valid, 7);
-  for (let i = 0; i < 17; i++) await x.submit(sample("fixture" + i));
-  assert.equal((await status()).count, undefined);
-  await assert.rejects(change("pause"));
-  await change("pause", { reason });
-  await assert.rejects(x.submit(sample("paused")));
-  await change("resume", { reason });
-  now = cutoff - 1000;
-  await x.submit(sample("last"));
-  assert.equal((await status()).count, 25);
-  assert.deepEqual((await panel()).ranking, []);
-  assert.equal((await panel()).totals.source.tiktok, 25);
+  assert.equal((await panel()).totals.valid, 6);
+  assert.equal((await panel()).totals.source.tiktok, 6);
   assert.equal((await panel()).totals.platform.tiktok, 1);
-  assert.equal((await status()).reference, undefined);
-  now = cutoff;
-  await assert.rejects(x.submit(sample("stale")));
   assert.equal((await status()).phase, "closed");
   assert.equal((await status()).reference, undefined);
   assert.equal((await status()).winners, undefined);
@@ -132,6 +89,8 @@ test("Christmas serialized PostgreSQL receipts, review, publication, fulfillment
   assert.deepEqual((await panel()).ranking.slice(0, 5), ids);
   await assert.rejects(change("publish", { ids }));
   await change("publish", { ids, confirmed: true });
+  // Simulate the legacy state where only the audit record stored the published order.
+  await pg.exec("UPDATE christmas_campaign SET state=state-'publishedIds'");
   const exposed = await status();
   assert.equal(exposed.reference, "1000");
   assert.equal(exposed.winners?.length, 5);
@@ -151,18 +110,20 @@ test("Christmas serialized PostgreSQL receipts, review, publication, fulfillment
   await change("publish", { ids, confirmed: true });
   assert.equal((await status()).winners?.[4].deadline, now + 2 * day);
   assert.equal((await status()).winners?.[0].deadline, cutoff + 2 * day);
+  const reserveDeadline = now + 2 * day;
+  now = reserveDeadline + 1;
+  await assert.rejects(change("claim", {id: reserve.id, initiated: now}));
   for (const id of ids) {
-    await change("claim", { id, initiated: id === reserve.id ? now : cutoff + 15000 });
+    await change("claim", { id, initiated: id === reserve.id ? reserveDeadline : cutoff + 15000 });
     await change("verify", { id, confirmed: true });
   }
   await assert.rejects(change("reconfirm", { id: b.id, confirmed: true }));
   await change("reconfirm", { id: a.id, confirmed: true });
   assert.equal((await status()).winners?.[0].handle, "***");
-  await assert.rejects(change("final", { ids, confirmed: true }));
-  now += 2 * day;
+  await assert.rejects(change("final", { ids: [], confirmed: true }));
   await change("final", { ids, confirmed: true });
   const final = now;
-  assert.equal((await status()).winners?.[0].handle, "X");
+  assert.equal((await status()).winners?.[0].handle, "x");
   await change("withdraw", { id: a.id });
   assert.equal((await status()).winners?.[0].handle, "***");
   assert.equal((await panel()).state.removal, true);
@@ -187,27 +148,37 @@ test("Christmas serialized PostgreSQL receipts, review, publication, fulfillment
   await assert.rejects(change("redeem", { id: a.id, handle: a.handle, team, edition, confirmed: true }));
   assert.equal((await panel()).entries[0].review.ticket?.transfer, true);
   await change("redeem", { id: b.id, handle: b.handle, team, edition, confirmed: true });
-  now = final + 30 * day;
+  now = retentionAt(final, 30) - 1;
+  assert.equal((await status()).winners?.length, 5);
+  now++;
   assert.equal((await status()).winners, undefined);
+  assert.equal((await status()).retireResults, true);
+  assert.equal((await status()).retireRules, false);
   await change("removed");
   for (const id of [d.id, reserve.id]) await change("expire", { id, reason });
   await change("appeal", { id: b.id, reason });
-  now = final + 90 * day;
+  assert.equal((await status()).retireResults, false);
+  now = retentionAt(final, 90);
   await y.cleanup();
   const cleaned = await panel();
   assert.equal(cleaned.audit.length, 0);
   assert.equal(cleaned.entries.length, 0);
   assert.equal(cleaned.pending.length, 2);
-  assert.equal(cleaned.totals.valid, 24);
+  assert.equal(cleaned.totals.valid, 5);
   await change("resolve", { id: b.id, reason });
+  await change("appeal", { id: c.id, reason });
+  await assert.rejects(change("assign", { team, id: c.id, edition: "2027-04-20", transfer: false, fallback:"anulare", reason }));
+  await change("resolve", { id: c.id, reason });
   now = Date.parse("2027-04-20T20:00:00+03:00");
   await change("redeem", { id: c.id, team, handle: c.handle, edition: "2027-04-20", confirmed: true });
-  assert.equal((await panel()).pending.length, 0);
-  await change("archive");
-  assert.equal((await status()).phase, "archived");
+  await assert.rejects(panel());
+  await assert.rejects(x.change(redeem));
+  assert.equal((await status()).retireRules, true);
+  await x.cleanup();
+  assert.equal((await pg.query("SELECT * FROM christmas_outstanding")).rows.length, 0);
 });
 
-test("Christmas HTTP release requires approval, exports stay private, failed transactions cannot confirm", async (t) => {
+test("HTTP retirement, protected reads, rollback, interim publication and clean redirects", async (t) => {
   const pg = new PGlite();
   t.after(() => pg.close());
   await pg.exec(await readFile(new URL("../migrations/0001_christmas_2026.sql", import.meta.url), "utf8"));
@@ -248,38 +219,100 @@ test("Christmas HTTP release requires approval, exports stay private, failed tra
     const result = await call("admin/christmas", { action, revision, ...fields }, true);
     assert.ok(result.ok, await result.text());
   };
-  await control("enable", { reference: "883021", confirmed: true });
-  now = opens;
-  const payload = sample("MockAccount", "42");
-  fail = true;
-  assert.equal((await call("christmas", payload)).status, 503);
-  fail = false;
-  assert.equal((await service.dashboard()).entries.length, 0);
-  assert.deepEqual(await (await call("christmas", payload)).json(), { accepted: true });
-  assert.equal((await call("admin/christmas/export")).status, 401);
-  assert.equal((await call("admin/christmas", { action: "publish" })).status, 401);
-  now = cutoff;
-  for (const path of ["christmas", "admin/christmas", "admin/christmas/export"]) {
-    const res = await call(path, undefined, true);
-    const body = await res.text();
-    assert.doesNotMatch(body, /883021/);
-    if (path === "christmas") assert.doesNotMatch(body, /MockAccount|estimate|ranking|receipt/);
+  await seed(pg, ["MockAccount"]);
+  const payload = { receipt:randomUUID(), handle:"MockAccount", accepted:true, version, estimate:"42", platform:"instagram", optIn:false };
+  for (now of [opens, cutoff-1, cutoff, cutoff+day]) {
+    assert.equal((await call("christmas", payload)).status,410);
   }
+  assert.equal((await call("admin/christmas")).status,401);
+  assert.equal((await call("admin/christmas", {action:"publish"})).status,401);
+  assert.equal((await call("admin/christmas", {action:"enable",revision:0},true)).status,409);
+  assert.equal((await service.dashboard()).entries.length,1);
+  fail = true;
+  assert.equal((await call("admin/christmas", {action:"publish",confirmed:true,ids:["1"],revision:0},true)).status,503);
+  fail = false;
+  assert.equal((await service.status()).reference,undefined);
   const id = (await service.dashboard()).entries[0].id;
   await control("publish", { ids: [id], confirmed: true });
   const result = await (await call("christmas")).json();
   assert.equal(result.winners.length, 1);
   assert.equal(result.winners[0].handle, "M***t");
-  await control("claim", { id, initiated: now });
+  const page = (suffix = "") => fetch("http://127.0.0.1:" + address.port + "/pariudecraciun" + suffix + "?src=tiktok", { redirect:"manual" });
+  assert.doesNotMatch(await (await page()).text(), /MockAccount|<form/);
+  const published = now;
+  now += 100 * day;
+  await service.cleanup();
+  assert.equal((await service.dashboard()).entries.length, 1);
+  assert.equal((await service.status()).phase, "provisional");
+  await control("claim", { id, initiated: published });
   await control("verify", { id, confirmed: true });
   now += day * 2;
   await control("final", { ids: [id], confirmed: true });
-  await control("assign", { team: "=SUM(1,2)", id, edition: "2027-01-05", transfer: true });
-  const csv = (await (await call("admin/christmas/export", undefined, true)).json()).csv;
-  assert.ok(csv.includes("'=SUM(1,2)"));
-  assert.equal((await service.status()).winners?.[0].handle, "M***t");
-  now += day * 90;
-  await control("cleanup");
+  const final = now;
+  now = retentionAt(final,30);
+  const redirect = await page();
+  assert.equal(redirect.status,302);
+  assert.equal(redirect.headers.get("location"),"/");
+  assert.equal((await page("/regulament")).status,200);
+  await control("expire",{id,reason:"Fixture expired"});
+  assert.equal((await page("/regulament")).status,302);
+  now = retentionAt(final,89)-1;
+  await service.cleanup();
+  assert.equal((await service.dashboard()).entries.length,1);
+  now = retentionAt(final,94);
+  await service.cleanup();
   assert.equal((await service.dashboard()).pending.length, 0);
   assert.equal((await service.dashboard()).entries.length, 0);
+});
+
+test("individual January admissions survive restart, archive closes access and cleanup still runs", async t => {
+  const pg = new PGlite();
+  t.after(() => pg.close());
+  await pg.exec(await readFile(new URL("../migrations/0001_christmas_2026.sql", import.meta.url), "utf8"));
+  await seed(pg, ["one", "two", "three", "four"]);
+  let now = cutoff;
+  const connect = () => new Christmas(fn => pg.transaction(tx => fn(tx)), () => now);
+  const x = connect();
+  const winners = (await x.dashboard()).entries;
+  const ids = winners.map(w => w.id);
+  let revision = 0;
+  const change = (action: string, fields: object = {}) => connect().change({ action, revision: revision++, ...fields });
+  await change("publish", {ids, confirmed: true});
+  now += 2 * day;
+  for (const id of ids) {
+    await change("claim", {id, initiated: now});
+    if (id === ids[0]) {
+      const reason = "Fixture correction";
+      await change("reject", {id, reason});
+      await change("appeal", {id, reason});
+      await change("restore", {id, reason});
+      await change("resolve", {id, reason});
+      const restored = (await x.dashboard()).entries[0].review;
+      assert.equal(restored.initiated, now);
+      assert.equal(restored.published, cutoff);
+    }
+    await change("verify", {id, confirmed: true});
+  }
+  now += 2 * day;
+  await change("final", {ids, confirmed: true});
+  const final = now;
+  const team = "Test team";
+  for (const [i, date] of ["05","12","19","26"].entries()) {
+    const {id, handle} = winners[i];
+    const edition = "2027-01-" + date;
+    await change("assign", {id, team, edition, transfer: i === 1});
+    now = Date.parse(edition + "T19:45:00+02:00");
+    await change("redeem", {id, team, edition, handle, confirmed: true});
+  }
+  await change("archive");
+  assert.equal((await x.status()).winners?.length, 4);
+  now = retentionAt(final, 30);
+  await change("removed");
+  await assert.rejects(x.dashboard());
+  assert.equal((await x.status()).retireRules, true);
+  now = retentionAt(final, 89);
+  await x.cleanup();
+  for (const table of ["christmas_entries","christmas_audit","christmas_outstanding"]) {
+    assert.equal((await pg.query("SELECT 1 FROM " + table)).rows.length, 0);
+  }
 });

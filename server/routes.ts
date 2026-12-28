@@ -1,5 +1,7 @@
 import { bookingKinds, mailKinds } from "../shared/mail.js";
-import { registerChristmas, type Christmas } from "./christmas.js";
+import { registerLogos, resolveLogo, seedLogos } from "./logos.js";
+import { initialLogos } from "../shared/logos.js";
+import { registerChristmas } from "./christmas.js";
 import { registerReservation } from "./reservation.js";
 import { publicWaitingList, editBooking, removeBooking, rotateTeamAccess } from "./booking.js";
 import { confirmationContext, registerAcquisition } from "./acquisition.js";
@@ -46,7 +48,6 @@ const checkAuth: RequestHandler = async (req, res, next) => {
 export async function registerRoutes(
   httpServer: Server,
   app: Express,
-  campaign?: Christmas,
 ): Promise<Server> {
 
   app.use("/api/admin", rateLimit(100));
@@ -66,7 +67,9 @@ export async function registerRoutes(
   registerAcquisition(app, checkAuth);
   registerCalendar(app, checkAuth);
   registerReservation(app);
-  registerChristmas(app, checkAuth, campaign);
+  registerChristmas(app, checkAuth);
+  await seedLogos(storage);
+  registerLogos(app, checkAuth, storage);
   registerWebsite(app, checkAuth);
   registerContent(app, checkAuth);
   registerLeaderboardRoutes(app, checkAuth);
@@ -87,9 +90,14 @@ export async function registerRoutes(
   // Get current / next active edition and countdown details
   app.get("/api/schedule/current", async (_req, res) => {
     try {
+      res.set("Cache-Control", "private, no-store");
       const home = await storage.readHomeContent();
+      const site = home.website ?? defaultWebsite;
+      const logo = resolveLogo(home.logos ?? initialLogos, home.calendar, site.logo, Date.now());
+      const website = { ...site, logo: logo.current.src };
+      const logoRefresh = logo.next && Math.max(0, logo.next.at - logo.now);
       const state = scheduleState(home.calendar);
-      if (!state) return res.json({ noUpcoming: true, website: home.website ?? defaultWebsite });
+      if (!state) return res.json({ noUpcoming: true, website, logoRefresh });
       const { seasonRules, ...activeState } = state;
       const [allRegistrations, override] = await Promise.all([
         storage.getRegistrations(activeState.currentEdition.id), storage.getEditionCapacityOverride(activeState.currentEdition.id),
@@ -100,7 +108,7 @@ export async function registerRoutes(
       const capacity = expandedCapacity(registeredTeams.length, override, policy);
       res.json({
         ...activeState,
-        website: home.website ?? defaultWebsite,
+        website, logoRefresh,
         secretClue: "",
         allEditions: [],
         teams: registeredTeams.map(({ id, teamName, captainName, memberCount, registeredAt, teamId }) => ({ id, teamName, captainName, memberCount, registeredAt, teamId })),
